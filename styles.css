@@ -34,21 +34,23 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 10px 14px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--border);
   background: var(--bg);
   flex-shrink: 0;
+  gap: 8px;
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  min-width: 0;
 }
 
 .brand-title {
   font-family: 'Cinzel', Georgia, serif;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
   letter-spacing: 0.14em;
   color: var(--accent);
@@ -57,7 +59,7 @@ body {
 .brand-status {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
 }
 
 .rec-dot {
@@ -80,7 +82,7 @@ body {
 .brand-sub,
 .brand-timer {
   font-size: 10px;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.1em;
   color: var(--muted);
 }
 
@@ -92,12 +94,31 @@ body {
   display: none;
 }
 
+.top-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
 .telemetry {
   font-size: 10px;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   color: var(--muted);
   display: flex;
-  gap: 6px;
+  gap: 5px;
+}
+
+.collapse-btn {
+  padding: 4px 7px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  cursor: pointer;
 }
 
 .stage {
@@ -179,7 +200,11 @@ body {
   padding: 10px 12px 14px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
+}
+
+.panel.is-collapsed {
+  display: none;
 }
 
 .mode-strip {
@@ -274,7 +299,7 @@ input[type="range"]::-moz-range-thumb {
 
 .toggles {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 5px;
 }
 
@@ -297,6 +322,18 @@ input[type="range"]::-moz-range-thumb {
 .palette-btn {
   border-color: var(--accent);
   color: var(--accent);
+}
+
+.palette-btn.is-active {
+  background: var(--accent);
+  color: #000;
+}
+
+.palette-btn:disabled {
+  opacity: 0.3;
+  border-color: var(--border);
+  color: var(--muted);
+  cursor: not-allowed;
 }
 
 .toggle input {
