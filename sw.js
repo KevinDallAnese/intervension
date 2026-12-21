@@ -23,8 +23,7 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
-// Network First: siempre intenta bajar la versión nueva de GitHub y la guarda;
-// solo usa la caché si estás sin conexión.
+// Network First: siempre intenta bajar la versión nueva y solo usa caché sin conexión.
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
