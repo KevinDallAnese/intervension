@@ -41,7 +41,7 @@
   <section class="panel" aria-label="Controles">
     <div class="mode-strip" role="tablist" aria-label="Efectos" style="grid-template-columns: repeat(5, 1fr);">
       <button class="mode-btn is-active" data-mode="blob" role="tab" aria-selected="true">BLOB</button>
-      <button class="mode-btn" data-mode="grid" role="tab" aria-selected="false">GRID</button>
+      <button class="mode-btn" data-mode="slit" role="tab" aria-selected="false">SLIT</button>
       <button class="mode-btn" data-mode="glitch" role="tab" aria-selected="false">GLITCH</button>
       <button class="mode-btn" data-mode="diff" role="tab" aria-selected="false">DIFF</button>
       <button class="mode-btn" data-mode="ascii" role="tab" aria-selected="false">ASCII</button>
@@ -49,8 +49,8 @@
 
     <div class="sliders">
       <div class="control-row">
-        <label for="thresh">THRESH <span id="threshVal">150</span></label>
-        <input type="range" id="thresh" min="15" max="245" value="150">
+        <label for="thresh">THRESH <span id="threshVal">128</span></label>
+        <input type="range" id="thresh" min="15" max="245" value="128">
       </div>
       <div class="control-row">
         <label for="minArea">PARAM <span id="areaVal">12</span></label>
