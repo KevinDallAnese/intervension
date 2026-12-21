@@ -38,6 +38,7 @@ const showLines = document.getElementById('showLines');
 const showHud = document.getElementById('showHud');
 const showMask = document.getElementById('showMask');
 const audioToggle = document.getElementById('audioToggle');
+const uiToggle = document.getElementById('uiToggle');
 
 const camBtn = document.getElementById('camBtn');
 const switchBtn = document.getElementById('switchBtn');
@@ -72,6 +73,7 @@ let isRecording = false;
 // FPS
 let lastTime = performance.now();
 let frames = 0;
+let currentFps = 0;
 
 // Service Worker (Offline)
 if ('serviceWorker' in navigator) {
@@ -417,22 +419,146 @@ function drawHudOverlay(lvl) {
     ctx.stroke();
   }
 
-  // Datos técnicos
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '26px monospace';
-  const now = new Date();
-  const timeStr = now.toTimeString().slice(0, 8);
-  ctx.fillText(`MODE // ${mode.toUpperCase()}`, 38, 68);
-  ctx.fillText(`${timeStr}`, OUT_W - 170, 68);
-  ctx.fillText(`TRK ${String(trackedBlobs.length).padStart(2, '0')}`, 38, OUT_H - 48);
-
   if (audioToggle.checked) {
     const barW = Math.round(lvl * 180);
     ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
-    ctx.fillRect(OUT_W - 220, OUT_H - 64, 180, 12);
+    ctx.fillRect(OUT_W - 220, OUT_H - (uiToggle.checked ? 330 : 64), 180, 12);
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(OUT_W - 220, OUT_H - 64, barW, 12);
+    ctx.fillRect(OUT_W - 220, OUT_H - (uiToggle.checked ? 330 : 64), barW, 12);
   }
+  ctx.restore();
+}
+
+// Dibuja la interfaz de la app dentro del canvas para que salga en la grabación
+function drawUiOverlay(baseThresh, baseParam, lvl) {
+  ctx.save();
+  const topH = 98;
+  const botH = 290;
+  const accent = '#c9c3b8';
+
+  // --- Barra superior ---
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.88)';
+  ctx.fillRect(0, 0, OUT_W, topH);
+  ctx.strokeStyle = '#262626';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, topH); ctx.lineTo(OUT_W, topH);
+  ctx.stroke();
+
+  ctx.fillStyle = accent;
+  ctx.font = '600 32px Cinzel, Georgia, serif';
+  ctx.fillText('TD CAM', 36, 60);
+
+  // Indicador REC o LIVE
+  if (isRecording) {
+    ctx.fillStyle = '#a83232';
+    ctx.beginPath();
+    ctx.arc(218, 49, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#e28888';
+  } else {
+    ctx.fillStyle = '#7a7a7a';
+  }
+  ctx.font = '20px monospace';
+  ctx.fillText(statusText.textContent, isRecording ? 236 : 212, 56);
+
+  ctx.fillStyle = '#7a7a7a';
+  ctx.textAlign = 'right';
+  const fpsStr = `${String(currentFps).padStart(2, '0')} FPS`;
+  ctx.fillText(`${fpsStr}  |  ${blobCountEl.textContent}`, OUT_W - 36, 56);
+  ctx.textAlign = 'left';
+
+  // --- Esquinas del visor ---
+  const cLen = 28;
+  const cTop = topH + 22;
+  const cBot = OUT_H - botH - 22;
+  ctx.strokeStyle = 'rgba(201, 195, 184, 0.65)';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  // TL
+  ctx.moveTo(22, cTop + cLen); ctx.lineTo(22, cTop); ctx.lineTo(22 + cLen, cTop);
+  // TR
+  ctx.moveTo(OUT_W - 22 - cLen, cTop); ctx.lineTo(OUT_W - 22, cTop); ctx.lineTo(OUT_W - 22, cTop + cLen);
+  // BL
+  ctx.moveTo(22, cBot - cLen); ctx.lineTo(22, cBot); ctx.lineTo(22 + cLen, cBot);
+  // BR
+  ctx.moveTo(OUT_W - 22 - cLen, cBot); ctx.lineTo(OUT_W - 22, cBot); ctx.lineTo(OUT_W - 22, cBot - cLen);
+  ctx.stroke();
+
+  // --- Panel inferior ---
+  const py = OUT_H - botH;
+  ctx.fillStyle = 'rgba(10, 10, 10, 0.90)';
+  ctx.fillRect(0, py, OUT_W, botH);
+  ctx.strokeStyle = '#262626';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, py); ctx.lineTo(OUT_W, py);
+  ctx.stroke();
+
+  // Botones de modo
+  const modes = ['blob', 'glitch', 'diff', 'ascii'];
+  const gap = 14;
+  const btnW = (OUT_W - 72 - gap * 3) / 4;
+  const btnY = py + 28;
+  const btnH = 52;
+  ctx.font = '600 22px Cinzel, Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  modes.forEach((m, idx) => {
+    const bx = 36 + idx * (btnW + gap);
+    const active = m === mode;
+    ctx.fillStyle = active ? accent : 'transparent';
+    ctx.fillRect(bx, btnY, btnW, btnH);
+    ctx.strokeStyle = active ? accent : '#262626';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(bx, btnY, btnW, btnH);
+    ctx.fillStyle = active ? '#000000' : '#7a7a7a';
+    ctx.fillText(m.toUpperCase(), bx + btnW / 2, btnY + btnH / 2 + 1);
+  });
+
+  // Sliders THRESH / PARAM
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  const drawSliderRow = (label, value, min, max, ry) => {
+    ctx.fillStyle = '#7a7a7a';
+    ctx.font = '20px monospace';
+    ctx.fillText(label, 36, ry);
+    ctx.fillStyle = '#eaeaea';
+    ctx.fillText(String(value), 146, ry);
+
+    const sx = 220;
+    const sw = OUT_W - sx - 36;
+    const norm = Math.max(0, Math.min(1, (value - min) / (max - min)));
+    ctx.fillStyle = '#404040';
+    ctx.fillRect(sx, ry - 8, sw, 4);
+    ctx.fillStyle = accent;
+    ctx.fillRect(sx + norm * sw - 10, ry - 18, 20, 24);
+  };
+
+  drawSliderRow('THRESH', baseThresh, 15, 245, py + 132);
+  drawSliderRow('PARAM', baseParam, 2, 80, py + 188);
+
+  // Indicadores inferiores de estado
+  const tags = [
+    ['PLEXUS', showLines.checked],
+    ['HUD', showHud.checked],
+    ['MASK', showMask.checked],
+    ['AUDIO', audioToggle.checked]
+  ];
+  const tagW = (OUT_W - 72 - gap * 3) / 4;
+  const tagY = py + 220;
+  ctx.font = '18px monospace';
+  ctx.textAlign = 'center';
+  tags.forEach(([label, on], idx) => {
+    const tx = 36 + idx * (tagW + gap);
+    ctx.strokeStyle = on ? accent : '#262626';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(tx, tagY, tagW, 40);
+    ctx.fillStyle = on ? accent : '#555555';
+    ctx.fillText(label, tx + tagW / 2, tagY + 26);
+  });
+
   ctx.restore();
 }
 
@@ -573,13 +699,14 @@ function loop() {
     }
 
     if (showHud.checked) drawHudOverlay(lvl);
+    if (uiToggle.checked) drawUiOverlay(baseThresh, baseParam, lvl);
 
     // FPS
     frames++;
     const now = performance.now();
     if (now - lastTime >= 500) {
-      const fps = Math.round((frames * 1000) / (now - lastTime));
-      fpsCounter.textContent = `${String(fps).padStart(2, '0')} FPS`;
+      currentFps = Math.round((frames * 1000) / (now - lastTime));
+      fpsCounter.textContent = `${String(currentFps).padStart(2, '0')} FPS`;
       frames = 0;
       lastTime = now;
     }
