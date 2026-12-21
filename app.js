@@ -64,7 +64,7 @@ const MODE_CONFIG = {
 };
 
 // Paletas de color (Color Map / Ramp)
-const PALETTE_KEYS = ['mono', 'term', 'heat', 'stone'];
+const PALETTE_KEYS = ['mono', 'term', 'heat', 'red'];
 const PALETTES = {
   mono: {
     name: 'MONO',
@@ -72,6 +72,7 @@ const PALETTES = {
     line: 'rgba(255, 255, 255, 0.65)',
     hud: 'rgba(255, 255, 255, 0.35)',
     grid: 'rgba(255, 255, 255, 0.08)',
+    trailRgb: '255, 255, 255',
     rgb: (v) => [v, v, v]
   },
   term: {
@@ -80,6 +81,7 @@ const PALETTES = {
     line: 'rgba(77, 255, 136, 0.65)',
     hud: 'rgba(77, 255, 136, 0.42)',
     grid: 'rgba(77, 255, 136, 0.1)',
+    trailRgb: '77, 255, 136',
     rgb: (v) => [v * 0.15, v, v * 0.48]
   },
   heat: {
@@ -88,6 +90,7 @@ const PALETTES = {
     line: 'rgba(255, 179, 71, 0.72)',
     hud: 'rgba(255, 120, 60, 0.45)',
     grid: 'rgba(255, 90, 50, 0.1)',
+    trailRgb: '255, 179, 71',
     rgb: (v) => {
       const t = v / 255;
       if (t < 0.33) return [t * 3 * 120, 0, t * 3 * 180];
@@ -99,13 +102,14 @@ const PALETTES = {
       return [255, 110 + k * 145, 20 + k * 140];
     }
   },
-  stone: {
-    name: 'STONE',
-    fg: '#c9c3b8',
-    line: 'rgba(201, 195, 184, 0.65)',
-    hud: 'rgba(201, 195, 184, 0.4)',
-    grid: 'rgba(201, 195, 184, 0.08)',
-    rgb: (v) => [v * 0.79, v * 0.76, v * 0.72]
+  red: {
+    name: 'RED',
+    fg: '#ff3b3b',
+    line: 'rgba(255, 59, 59, 0.7)',
+    hud: 'rgba(255, 59, 59, 0.45)',
+    grid: 'rgba(255, 59, 59, 0.1)',
+    trailRgb: '255, 59, 59',
+    rgb: (v) => [v, v * 0.12, v * 0.12]
   }
 };
 
@@ -118,7 +122,8 @@ let currentStream = null;
 let isFileSource = false;
 let animationId = null;
 
-// Tracking
+// Tracking + Estelas
+const MAX_TRAIL = 14;
 let nextId = 1;
 let trackedBlobs = [];
 
@@ -275,9 +280,9 @@ function updateAudioBands() {
     return bands;
   }
   analyser.getByteFrequencyData(audioData);
-  const len = audioData.length; // 128 bins
-  const lowEnd = 10;            // graves / bombo
-  const midEnd = 48;            // medios / voz / synth
+  const len = audioData.length;
+  const lowEnd = 10;
+  const midEnd = 48;
 
   let lSum = 0, mSum = 0, hSum = 0;
   for (let i = 0; i < lowEnd; i++) lSum += audioData[i];
@@ -531,6 +536,8 @@ function updateTracking(detections) {
       const det = detections[bestIdx];
       tb.x = det.x; tb.y = det.y; tb.w = det.w; tb.h = det.h;
       tb.cx = det.cx; tb.cy = det.cy;
+      tb.trail.push({ x: det.cx, y: det.cy });
+      if (tb.trail.length > MAX_TRAIL) tb.trail.shift();
       tb.lost = 0;
       matched.add(bestIdx);
     } else {
@@ -541,7 +548,13 @@ function updateTracking(detections) {
   trackedBlobs = trackedBlobs.filter(tb => tb.lost <= 5);
   for (let i = 0; i < detections.length; i++) {
     if (!matched.has(i)) {
-      trackedBlobs.push({ id: nextId++, ...detections[i], lost: 0 });
+      const det = detections[i];
+      trackedBlobs.push({
+        id: nextId++,
+        ...det,
+        trail: [{ x: det.cx, y: det.cy }],
+        lost: 0
+      });
     }
   }
 }
@@ -793,6 +806,21 @@ function loop() {
           drawCover(ctx, OUT_W, OUT_H);
         }
 
+        // Estelas de trayectoria con desvanecimiento progresivo
+        for (const bl of trackedBlobs) {
+          if (bl.trail.length > 1) {
+            for (let i = 1; i < bl.trail.length; i++) {
+              const alpha = (i / bl.trail.length) * 0.85;
+              ctx.strokeStyle = `rgba(${pal.trailRgb}, ${alpha.toFixed(2)})`;
+              ctx.lineWidth = 2 + (i / bl.trail.length) * (4 + b.mid * 5);
+              ctx.beginPath();
+              ctx.moveTo(bl.trail[i - 1].x * OUT_W, bl.trail[i - 1].y * OUT_H);
+              ctx.lineTo(bl.trail[i].x * OUT_W, bl.trail[i].y * OUT_H);
+              ctx.stroke();
+            }
+          }
+        }
+
         if (showLines.checked && trackedBlobs.length > 1) {
           ctx.strokeStyle = pal.line;
           ctx.lineWidth = 2 + b.mid * 5;
@@ -806,7 +834,6 @@ function loop() {
           ctx.stroke();
         }
 
-        ctx.font = '26px monospace';
         const jitter = audioToggle.checked ? (b.high * 8) : 0;
         for (const bl of trackedBlobs) {
           const bx = bl.x * OUT_W;
@@ -819,7 +846,10 @@ function loop() {
           ctx.fillStyle = pal.fg;
           const jx = (Math.random() - 0.5) * jitter;
           const jy = (Math.random() - 0.5) * jitter;
+          ctx.font = '26px monospace';
           ctx.fillText(`ID ${bl.id}`, bx + jx, by - 10 + jy);
+          ctx.font = '18px monospace';
+          ctx.fillText(`${bl.cx.toFixed(2)}, ${bl.cy.toFixed(2)}`, bx + jx, by + bh + 22 + jy);
         }
         blobCountEl.textContent = `${String(trackedBlobs.length).padStart(2, '0')} BLOBS`;
       } else if (mode === 'diff') {
