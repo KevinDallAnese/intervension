@@ -16,11 +16,11 @@ procCanvas.width = PROC_W;
 procCanvas.height = PROC_H;
 const procCtx = procCanvas.getContext('2d', { willReadFrequently: true });
 
-// Buffer auxiliar para el modo GLITCH (evita leer píxeles de la CPU)
-const glitchCanvas = document.createElement('canvas');
-glitchCanvas.width = OUT_W;
-glitchCanvas.height = OUT_H;
-const glitchCtx = glitchCanvas.getContext('2d');
+// Buffer auxiliar para GLITCH y SLIT-SCAN (corre en GPU sin leer píxeles)
+const fxCanvas = document.createElement('canvas');
+fxCanvas.width = OUT_W;
+fxCanvas.height = OUT_H;
+const fxCtx = fxCanvas.getContext('2d');
 
 // UI
 const statusText = document.getElementById('statusText');
@@ -82,6 +82,10 @@ modeBtns.forEach(btn => {
     btn.setAttribute('aria-selected', 'true');
     mode = btn.dataset.mode;
     if (mode === 'diff') trailBuffer.fill(0);
+    if (mode === 'slit') {
+      fxCtx.fillStyle = '#000000';
+      fxCtx.fillRect(0, 0, OUT_W, OUT_H);
+    }
   });
 });
 
@@ -114,6 +118,8 @@ async function startCamera() {
   trackedBlobs = [];
   prevLuma = null;
   trailBuffer.fill(0);
+  fxCtx.fillStyle = '#000000';
+  fxCtx.fillRect(0, 0, OUT_W, OUT_H);
 
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     showError('Este entorno no permite cámara. Abrí la app desde HTTPS (GitHub Pages).');
@@ -155,6 +161,8 @@ videoInput.addEventListener('change', (e) => {
   trackedBlobs = [];
   prevLuma = null;
   trailBuffer.fill(0);
+  fxCtx.fillStyle = '#000000';
+  fxCtx.fillRect(0, 0, OUT_W, OUT_H);
 
   video.srcObject = null;
   video.src = URL.createObjectURL(file);
@@ -363,10 +371,30 @@ function loop() {
     const threshold = parseInt(threshInput.value, 10);
     const param = parseInt(minAreaInput.value, 10);
 
-    if (mode === 'glitch') {
+    if (mode === 'slit') {
+      // Slit-Scan temporal en GPU a 1080x1920
+      const stripH = Math.max(2, Math.round(param * 0.45));
+      const scanY = Math.round(((threshold - 15) / 230) * (OUT_H - stripH));
+
+      // Empujar el historial hacia abajo desde scanY
+      fxCtx.drawImage(fxCanvas, 0, scanY, OUT_W, OUT_H - scanY - stripH, 0, scanY + stripH, OUT_W, OUT_H - scanY - stripH);
+
+      // Dibujar cámara en vivo en la parte superior y congelar la franja en scanY
+      drawCover(ctx, OUT_W, OUT_H);
+      fxCtx.drawImage(canvas, 0, scanY, OUT_W, stripH, 0, scanY, OUT_W, stripH);
+
+      // Mostrar video vivo arriba de la línea y el rastro Slit-Scan debajo
+      ctx.drawImage(fxCanvas, 0, scanY, OUT_W, OUT_H - scanY, 0, scanY, OUT_W, OUT_H - scanY);
+
+      // Línea guía donde se está escaneando
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.fillRect(0, scanY, OUT_W, 2);
+
+      blobCountEl.textContent = 'SLIT SCAN';
+    } else if (mode === 'glitch') {
       // Base limpia en Full HD
-      drawCover(glitchCtx, OUT_W, OUT_H);
-      ctx.drawImage(glitchCanvas, 0, 0, OUT_W, OUT_H);
+      drawCover(fxCtx, OUT_W, OUT_H);
+      ctx.drawImage(fxCanvas, 0, 0, OUT_W, OUT_H);
 
       // Separación cromática sutil con compositing (rápido en GPU)
       const shift = Math.round((param / 80) * 28) + 2;
@@ -374,8 +402,8 @@ function loop() {
         ctx.save();
         ctx.globalCompositeOperation = 'screen';
         ctx.globalAlpha = 0.28;
-        ctx.drawImage(glitchCanvas, shift, 0);
-        ctx.drawImage(glitchCanvas, -shift, 0);
+        ctx.drawImage(fxCanvas, shift, 0);
+        ctx.drawImage(fxCanvas, -shift, 0);
         ctx.restore();
       }
 
@@ -387,7 +415,7 @@ function loop() {
         const sy = Math.random() * OUT_H;
         const sh = 6 + Math.random() * (param * 2.2);
         const dx = (Math.random() - 0.5) * 2 * maxOffset;
-        ctx.drawImage(glitchCanvas, 0, sy, OUT_W, sh, dx, sy, OUT_W, sh);
+        ctx.drawImage(fxCanvas, 0, sy, OUT_W, sh, dx, sy, OUT_W, sh);
       }
 
       // Scanlines CRT finas
@@ -448,42 +476,6 @@ function loop() {
           ctx.fillText(`ID ${b.id}`, bx, by - 10);
         }
         blobCountEl.textContent = `${String(trackedBlobs.length).padStart(2, '0')} BLOBS`;
-      } else if (mode === 'grid') {
-        // Fondo real oscurecido + vectores/cruces instanciados por brillo
-        ctx.save();
-        drawCover(ctx, OUT_W, OUT_H);
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
-        ctx.fillRect(0, 0, OUT_W, OUT_H);
-        ctx.restore();
-
-        const cell = Math.max(24, Math.min(72, Math.round(param * 0.85) + 18));
-        const cutoff = threshold * 0.35;
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 2;
-
-        for (let y = cell / 2; y < OUT_H; y += cell) {
-          for (let x = cell / 2; x < OUT_W; x += cell) {
-            const px = Math.min(PROC_W - 1, Math.floor((x / OUT_W) * PROC_W));
-            const py = Math.min(PROC_H - 1, Math.floor((y / OUT_H) * PROC_H));
-            const l = luma[py * PROC_W + px];
-            if (l > cutoff) {
-              const norm = (l - cutoff) / Math.max(1, 255 - cutoff);
-              const size = Math.max(3, norm * (cell * 0.45));
-              const angle = norm * (Math.PI / 2);
-
-              ctx.save();
-              ctx.translate(x, y);
-              ctx.rotate(angle);
-              ctx.globalAlpha = Math.min(1, 0.25 + norm * 0.75);
-              ctx.beginPath();
-              ctx.moveTo(-size, 0); ctx.lineTo(size, 0);
-              ctx.moveTo(0, -size); ctx.lineTo(0, size);
-              ctx.stroke();
-              ctx.restore();
-            }
-          }
-        }
-        blobCountEl.textContent = 'GRID INST';
       } else if (mode === 'diff') {
         const out = procCtx.createImageData(PROC_W, PROC_H);
         const decay = 0.75 + Math.min(0.22, param / 350);
