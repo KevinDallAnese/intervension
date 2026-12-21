@@ -3,8 +3,8 @@ const canvas = document.getElementById('output');
 const ctx = canvas.getContext('2d', { willReadFrequently: true });
 
 // Canvas de salida vertical 9:16 para historias
-const OUT_W = 720;
-const OUT_H = 1280;
+const OUT_W = 1080;
+const OUT_H = 1920;
 canvas.width = OUT_W;
 canvas.height = OUT_H;
 
