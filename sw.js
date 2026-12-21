@@ -1,4 +1,4 @@
-const CACHE_NAME = 'td-cam-v4';
+const CACHE_NAME = 'td-cam-v2';
 const ASSETS = [
   './',
   './index.html',
