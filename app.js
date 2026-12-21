@@ -30,6 +30,8 @@ const fpsCounter = document.getElementById('fpsCounter');
 const blobCountEl = document.getElementById('blobCount');
 const errorMsg = document.getElementById('errorMsg');
 const playPauseBtn = document.getElementById('playPauseBtn');
+const collapseBtn = document.getElementById('collapseBtn');
+const controlPanel = document.getElementById('controlPanel');
 
 const modeBtns = document.querySelectorAll('.mode-btn');
 const threshInput = document.getElementById('thresh');
@@ -42,12 +44,16 @@ const areaVal = document.getElementById('areaVal');
 const showLines = document.getElementById('showLines');
 const showHud = document.getElementById('showHud');
 const showMask = document.getElementById('showMask');
+const invToggle = document.getElementById('invToggle');
 const audioToggle = document.getElementById('audioToggle');
 const uiToggle = document.getElementById('uiToggle');
+const mirrorToggle = document.getElementById('mirrorToggle');
+const torchBtn = document.getElementById('torchBtn');
 const paletteBtn = document.getElementById('paletteBtn');
 
 const toggleLines = document.getElementById('toggleLines');
 const toggleMask = document.getElementById('toggleMask');
+const toggleInv = document.getElementById('toggleInv');
 
 const camBtn = document.getElementById('camBtn');
 const switchBtn = document.getElementById('switchBtn');
@@ -63,7 +69,7 @@ const MODE_CONFIG = {
   ascii: { p1: 'CUTOFF', p2: 'SCALE', usesBlobToggles: false }
 };
 
-// Paletas de color (Color Map / Ramp)
+// Paletas de color
 const PALETTE_KEYS = ['mono', 'term', 'heat', 'red'];
 const PALETTES = {
   mono: {
@@ -119,6 +125,7 @@ let paletteKey = PALETTE_KEYS[paletteIdx];
 let mode = 'blob';
 let facingMode = 'environment';
 let currentStream = null;
+let torchOn = false;
 let isFileSource = false;
 let animationId = null;
 
@@ -157,12 +164,20 @@ if ('serviceWorker' in navigator) {
   });
 }
 
+// Colapsar / expandir panel inferior
+collapseBtn.addEventListener('click', () => {
+  const collapsed = controlPanel.classList.toggle('is-collapsed');
+  collapseBtn.textContent = collapsed ? 'SHOW' : 'HIDE';
+  collapseBtn.setAttribute('aria-expanded', String(!collapsed));
+});
+
 function applyModeConfig(nextMode) {
   const cfg = MODE_CONFIG[nextMode];
   threshLabel.textContent = cfg.p1;
   areaLabel.textContent = cfg.p2;
   toggleLines.classList.toggle('is-disabled', !cfg.usesBlobToggles);
   toggleMask.classList.toggle('is-disabled', !cfg.usesBlobToggles);
+  toggleInv.classList.toggle('is-disabled', !cfg.usesBlobToggles);
 }
 
 paletteBtn.addEventListener('click', () => {
@@ -304,11 +319,38 @@ function stopStream() {
     currentStream.getTracks().forEach(t => t.stop());
     currentStream = null;
   }
+  torchOn = false;
+  torchBtn.classList.remove('is-active');
+  torchBtn.disabled = true;
   if (animationId) {
     cancelAnimationFrame(animationId);
     animationId = null;
   }
 }
+
+function checkTorchSupport(stream) {
+  const track = stream.getVideoTracks()[0];
+  if (!track || typeof track.getCapabilities !== 'function') {
+    torchBtn.disabled = true;
+    return;
+  }
+  const caps = track.getCapabilities();
+  torchBtn.disabled = !caps.torch;
+}
+
+torchBtn.addEventListener('click', async () => {
+  if (!currentStream) return;
+  const track = currentStream.getVideoTracks()[0];
+  if (!track) return;
+  const nextState = !torchOn;
+  try {
+    await track.applyConstraints({ advanced: [{ torch: nextState }] });
+    torchOn = nextState;
+    torchBtn.classList.toggle('is-active', torchOn);
+  } catch (err) {
+    showError('No se pudo activar la linterna.');
+  }
+});
 
 async function startCamera() {
   hideError();
@@ -336,6 +378,9 @@ async function startCamera() {
     currentStream = stream;
     video.srcObject = stream;
     await video.play();
+    checkTorchSupport(stream);
+    // Espeja automáticamente al cambiar a cámara frontal
+    mirrorToggle.checked = facingMode === 'user';
     statusText.textContent = 'LIVE';
     recBtn.disabled = false;
     snapBtn.disabled = false;
@@ -366,6 +411,7 @@ videoInput.addEventListener('change', (e) => {
   video.src = URL.createObjectURL(file);
   video.onloadedmetadata = () => {
     video.play();
+    mirrorToggle.checked = false;
     statusText.textContent = 'FILE';
     recBtn.disabled = false;
     snapBtn.disabled = false;
@@ -395,24 +441,44 @@ snapBtn.addEventListener('click', () => {
   link.click();
 });
 
-// Grabación directa del canvas
+// Grabación del canvas con audio real (intenta MP4 nativo primero)
+function pickMimeType() {
+  const candidates = [
+    'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+    'video/mp4',
+    'video/webm;codecs=vp9,opus',
+    'video/webm;codecs=vp9',
+    'video/webm'
+  ];
+  return candidates.find(m => MediaRecorder.isTypeSupported(m)) || '';
+}
+
 recBtn.addEventListener('click', () => {
   if (!isRecording) {
-    const stream = canvas.captureStream(30);
-    const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
-      ? 'video/webm;codecs=vp9'
-      : 'video/webm';
+    const canvasStream = canvas.captureStream(30);
+    const tracks = [...canvasStream.getVideoTracks()];
+    if (audioStream) {
+      tracks.push(...audioStream.getAudioTracks());
+    }
+    const mixedStream = new MediaStream(tracks);
+    const mime = pickMimeType();
+    const isMp4 = mime.startsWith('video/mp4');
+
     recordedChunks = [];
-    mediaRecorder = new MediaRecorder(stream, { mimeType: mime });
+    mediaRecorder = mime
+      ? new MediaRecorder(mixedStream, { mimeType: mime })
+      : new MediaRecorder(mixedStream);
+
     mediaRecorder.ondataavailable = (e) => {
       if (e.data && e.data.size > 0) recordedChunks.push(e.data);
     };
     mediaRecorder.onstop = () => {
-      const blob = new Blob(recordedChunks, { type: 'video/webm' });
+      const ext = isMp4 ? 'mp4' : 'webm';
+      const blob = new Blob(recordedChunks, { type: mime || 'video/webm' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `td-cam-${Date.now()}.webm`;
+      a.download = `td-cam-${Date.now()}.${ext}`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
     };
@@ -432,7 +498,7 @@ recBtn.addEventListener('click', () => {
   }
 });
 
-// Recorte centrado estilo object-fit: cover a 9:16
+// Recorte centrado estilo object-fit: cover a 9:16 + soporte de espejo
 function drawCover(targetCtx, targetW, targetH) {
   const vw = video.videoWidth;
   const vh = video.videoHeight;
@@ -448,7 +514,14 @@ function drawCover(targetCtx, targetW, targetH) {
     sh = vw / targetRatio;
     sy = (vh - sh) / 2;
   }
+
+  targetCtx.save();
+  if (mirrorToggle.checked) {
+    targetCtx.translate(targetW, 0);
+    targetCtx.scale(-1, 1);
+  }
   targetCtx.drawImage(video, sx, sy, sw, sh, 0, 0, targetW, targetH);
+  targetCtx.restore();
 }
 
 function getLumaArray(imgData) {
@@ -462,12 +535,14 @@ function getLumaArray(imgData) {
   return luma;
 }
 
-function findBlobs(luma, threshold, minArea) {
+function findBlobs(luma, threshold, minArea, invert) {
   const len = PROC_W * PROC_H;
   const mask = new Uint8Array(len);
   const visited = new Uint8Array(len);
   for (let i = 0; i < len; i++) {
-    if (luma[i] >= threshold) mask[i] = 1;
+    if (invert ? luma[i] <= threshold : luma[i] >= threshold) {
+      mask[i] = 1;
+    }
   }
 
   const blobs = [];
@@ -585,7 +660,6 @@ function drawHudOverlay(b, pal) {
     ctx.stroke();
   }
 
-  // Medidor de 3 bandas (L / M / H)
   if (audioToggle.checked) {
     const baseY = OUT_H - (uiToggle.checked ? 320 : 54);
     const baseX = OUT_W - 140;
@@ -719,11 +793,12 @@ function drawUiOverlay(baseThresh, baseParam, pal) {
     ['PLEXUS', showLines.checked && cfg.usesBlobToggles, !cfg.usesBlobToggles],
     ['HUD', showHud.checked, false],
     ['MASK', showMask.checked && cfg.usesBlobToggles, !cfg.usesBlobToggles],
+    ['INV', invToggle.checked && cfg.usesBlobToggles, !cfg.usesBlobToggles],
     ['AUDIO', audioToggle.checked, false]
   ];
-  const tagW = (OUT_W - 72 - gap * 3) / 4;
+  const tagW = (OUT_W - 72 - gap * 4) / 5;
   const tagY = py + 220;
-  ctx.font = '18px monospace';
+  ctx.font = '17px monospace';
   ctx.textAlign = 'center';
   tags.forEach(([label, on, disabled], idx) => {
     const tx = 36 + idx * (tagW + gap);
@@ -786,7 +861,7 @@ function loop() {
 
       if (mode === 'blob') {
         const effThresh = Math.max(15, baseThresh - Math.round(b.low * 60));
-        const { blobs, mask } = findBlobs(luma, effThresh, baseParam);
+        const { blobs, mask } = findBlobs(luma, effThresh, baseParam, invToggle.checked);
         updateTracking(blobs);
 
         if (showMask.checked) {
