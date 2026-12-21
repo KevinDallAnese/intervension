@@ -44,6 +44,7 @@ const showHud = document.getElementById('showHud');
 const showMask = document.getElementById('showMask');
 const audioToggle = document.getElementById('audioToggle');
 const uiToggle = document.getElementById('uiToggle');
+const paletteBtn = document.getElementById('paletteBtn');
 
 const toggleLines = document.getElementById('toggleLines');
 const toggleMask = document.getElementById('toggleMask');
@@ -54,13 +55,62 @@ const snapBtn = document.getElementById('snapBtn');
 const recBtn = document.getElementById('recBtn');
 const videoInput = document.getElementById('videoInput');
 
-// Configuración central por modo (etiquetas dinámicas + toggles aplicables)
+// Configuración central por modo
 const MODE_CONFIG = {
   blob: { p1: 'THRESH', p2: 'MIN AREA', usesBlobToggles: true },
   glitch: { p1: 'FREQ', p2: 'SHIFT', usesBlobToggles: false },
   diff: { p1: 'SENS', p2: 'DECAY', usesBlobToggles: false },
   ascii: { p1: 'CUTOFF', p2: 'SCALE', usesBlobToggles: false }
 };
+
+// Paletas de color (Color Map / Ramp)
+const PALETTE_KEYS = ['mono', 'term', 'heat', 'stone'];
+const PALETTES = {
+  mono: {
+    name: 'MONO',
+    fg: '#ffffff',
+    line: 'rgba(255, 255, 255, 0.65)',
+    hud: 'rgba(255, 255, 255, 0.35)',
+    grid: 'rgba(255, 255, 255, 0.08)',
+    rgb: (v) => [v, v, v]
+  },
+  term: {
+    name: 'TERM',
+    fg: '#4dff88',
+    line: 'rgba(77, 255, 136, 0.65)',
+    hud: 'rgba(77, 255, 136, 0.42)',
+    grid: 'rgba(77, 255, 136, 0.1)',
+    rgb: (v) => [v * 0.15, v, v * 0.48]
+  },
+  heat: {
+    name: 'HEAT',
+    fg: '#ffb347',
+    line: 'rgba(255, 179, 71, 0.72)',
+    hud: 'rgba(255, 120, 60, 0.45)',
+    grid: 'rgba(255, 90, 50, 0.1)',
+    rgb: (v) => {
+      const t = v / 255;
+      if (t < 0.33) return [t * 3 * 120, 0, t * 3 * 180];
+      if (t < 0.66) {
+        const k = (t - 0.33) * 3;
+        return [120 + k * 135, k * 110, 180 - k * 160];
+      }
+      const k = (t - 0.66) * 3;
+      return [255, 110 + k * 145, 20 + k * 140];
+    }
+  },
+  stone: {
+    name: 'STONE',
+    fg: '#c9c3b8',
+    line: 'rgba(201, 195, 184, 0.65)',
+    hud: 'rgba(201, 195, 184, 0.4)',
+    grid: 'rgba(201, 195, 184, 0.08)',
+    rgb: (v) => [v * 0.79, v * 0.76, v * 0.72]
+  }
+};
+
+let paletteIdx = 0;
+let paletteKey = PALETTE_KEYS[paletteIdx];
 
 let mode = 'blob';
 let facingMode = 'environment';
@@ -76,12 +126,12 @@ let trackedBlobs = [];
 let prevLuma = null;
 let trailBuffer = new Float32Array(PROC_W * PROC_H);
 
-// Audio reactivo (Web Audio API)
+// Audio reactivo por 3 bandas (LOW / MID / HIGH)
 let audioCtx = null;
 let analyser = null;
 let audioData = null;
 let audioStream = null;
-let audioLevel = 0;
+let bands = { low: 0, mid: 0, high: 0 };
 
 // Grabación y cronómetro
 let mediaRecorder = null;
@@ -109,6 +159,12 @@ function applyModeConfig(nextMode) {
   toggleLines.classList.toggle('is-disabled', !cfg.usesBlobToggles);
   toggleMask.classList.toggle('is-disabled', !cfg.usesBlobToggles);
 }
+
+paletteBtn.addEventListener('click', () => {
+  paletteIdx = (paletteIdx + 1) % PALETTE_KEYS.length;
+  paletteKey = PALETTE_KEYS[paletteIdx];
+  paletteBtn.textContent = PALETTES[paletteKey].name;
+});
 
 function formatTime(ms) {
   const totalSec = Math.floor(ms / 1000);
@@ -197,7 +253,9 @@ function disableAudio() {
   }
   analyser = null;
   audioData = null;
-  audioLevel = 0;
+  bands.low = 0;
+  bands.mid = 0;
+  bands.high = 0;
 }
 
 audioToggle.addEventListener('change', () => {
@@ -208,20 +266,32 @@ audioToggle.addEventListener('change', () => {
   }
 });
 
-function updateAudioLevel() {
+// Divide el espectro FFT en 3 bandas independientes: LOW / MID / HIGH
+function updateAudioBands() {
   if (!analyser || !audioData) {
-    audioLevel *= 0.85;
-    return 0;
+    bands.low *= 0.85;
+    bands.mid *= 0.85;
+    bands.high *= 0.85;
+    return bands;
   }
   analyser.getByteFrequencyData(audioData);
-  let sum = 0;
-  for (let i = 0; i < audioData.length; i++) {
-    sum += audioData[i];
-  }
-  const avg = sum / audioData.length / 255;
-  const boosted = Math.min(1, avg * 2.2);
-  audioLevel = audioLevel * 0.65 + boosted * 0.35;
-  return audioLevel;
+  const len = audioData.length; // 128 bins
+  const lowEnd = 10;            // graves / bombo
+  const midEnd = 48;            // medios / voz / synth
+
+  let lSum = 0, mSum = 0, hSum = 0;
+  for (let i = 0; i < lowEnd; i++) lSum += audioData[i];
+  for (let i = lowEnd; i < midEnd; i++) mSum += audioData[i];
+  for (let i = midEnd; i < len; i++) hSum += audioData[i];
+
+  const lRaw = Math.min(1, (lSum / lowEnd / 255) * 1.6);
+  const mRaw = Math.min(1, (mSum / (midEnd - lowEnd) / 255) * 2.2);
+  const hRaw = Math.min(1, (hSum / (len - midEnd) / 255) * 3.0);
+
+  bands.low = bands.low * 0.62 + lRaw * 0.38;
+  bands.mid = bands.mid * 0.65 + mRaw * 0.35;
+  bands.high = bands.high * 0.6 + hRaw * 0.4;
+  return bands;
 }
 
 function stopStream() {
@@ -476,20 +546,20 @@ function updateTracking(detections) {
   }
 }
 
-function drawHudOverlay(lvl) {
+function drawHudOverlay(b, pal) {
   ctx.save();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+  ctx.strokeStyle = pal.hud;
   ctx.lineWidth = 2;
 
   const mx = OUT_W / 2;
   const my = OUT_H / 2;
-  const crossSize = 30 + (audioToggle.checked ? lvl * 28 : 0);
+  const crossSize = 30 + (audioToggle.checked ? b.high * 34 : 0);
   ctx.beginPath();
   ctx.moveTo(mx - crossSize, my); ctx.lineTo(mx + crossSize, my);
   ctx.moveTo(mx, my - crossSize); ctx.lineTo(mx, my + crossSize);
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+  ctx.strokeStyle = pal.grid;
   ctx.lineWidth = 1;
   for (let x = OUT_W / 4; x < OUT_W; x += OUT_W / 4) {
     ctx.beginPath();
@@ -502,22 +572,39 @@ function drawHudOverlay(lvl) {
     ctx.stroke();
   }
 
+  // Medidor de 3 bandas (L / M / H)
   if (audioToggle.checked) {
-    const barW = Math.round(lvl * 180);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
-    ctx.fillRect(OUT_W - 220, OUT_H - (uiToggle.checked ? 330 : 64), 180, 12);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(OUT_W - 220, OUT_H - (uiToggle.checked ? 330 : 64), barW, 12);
+    const baseY = OUT_H - (uiToggle.checked ? 320 : 54);
+    const baseX = OUT_W - 140;
+    const barW = 24;
+    const maxH = 74;
+    const items = [
+      ['L', b.low],
+      ['M', b.mid],
+      ['H', b.high]
+    ];
+    ctx.font = '14px monospace';
+    ctx.textAlign = 'center';
+    items.forEach(([lbl, val], i) => {
+      const x = baseX + i * 36;
+      const h = Math.round(val * maxH);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+      ctx.fillRect(x, baseY - maxH, barW, maxH);
+      ctx.fillStyle = pal.fg;
+      ctx.fillRect(x, baseY - h, barW, h);
+      ctx.fillText(lbl, x + barW / 2, baseY + 18);
+    });
+    ctx.textAlign = 'left';
   }
   ctx.restore();
 }
 
-function drawUiOverlay(baseThresh, baseParam) {
+function drawUiOverlay(baseThresh, baseParam, pal) {
   ctx.save();
   const cfg = MODE_CONFIG[mode];
   const topH = 98;
   const botH = 290;
-  const accent = '#c9c3b8';
+  const accent = pal.fg;
 
   ctx.fillStyle = 'rgba(0, 0, 0, 0.88)';
   ctx.fillRect(0, 0, OUT_W, topH);
@@ -543,7 +630,7 @@ function drawUiOverlay(baseThresh, baseParam) {
   } else {
     ctx.fillStyle = '#7a7a7a';
     ctx.font = '20px monospace';
-    ctx.fillText(statusText.textContent, 212, 56);
+    ctx.fillText(`${statusText.textContent}  ·  ${pal.name}`, 212, 56);
   }
 
   ctx.fillStyle = '#7a7a7a';
@@ -555,7 +642,7 @@ function drawUiOverlay(baseThresh, baseParam) {
   const cLen = 28;
   const cTop = topH + 22;
   const cBot = OUT_H - botH - 22;
-  ctx.strokeStyle = 'rgba(201, 195, 184, 0.65)';
+  ctx.strokeStyle = pal.hud;
   ctx.lineWidth = 2.5;
   ctx.beginPath();
   ctx.moveTo(22, cTop + cLen); ctx.lineTo(22, cTop); ctx.lineTo(22 + cLen, cTop);
@@ -643,31 +730,32 @@ function loop() {
   if (video.readyState >= 2) {
     const baseThresh = parseInt(threshInput.value, 10);
     const baseParam = parseInt(minAreaInput.value, 10);
-    const lvl = audioToggle.checked ? updateAudioLevel() : 0;
+    const b = audioToggle.checked ? updateAudioBands() : { low: 0, mid: 0, high: 0 };
+    const pal = PALETTES[paletteKey];
 
     if (mode === 'glitch') {
       drawCover(fxCtx, OUT_W, OUT_H);
       ctx.drawImage(fxCanvas, 0, 0, OUT_W, OUT_H);
 
-      const audioBoost = audioToggle.checked ? lvl * 90 : 0;
+      const audioBoost = audioToggle.checked ? b.low * 100 : 0;
       const effThresh = Math.min(245, baseThresh + audioBoost);
-      const shift = Math.round((baseParam / 80) * 28) + 2 + Math.round(lvl * 40);
+      const shift = Math.round((baseParam / 80) * 28) + 2 + Math.round(b.mid * 48);
 
       if (Math.random() < (effThresh / 245) * 0.75 + 0.15) {
         ctx.save();
         ctx.globalCompositeOperation = 'screen';
-        ctx.globalAlpha = 0.28 + lvl * 0.22;
+        ctx.globalAlpha = 0.28 + b.high * 0.25;
         ctx.drawImage(fxCanvas, shift, 0);
         ctx.drawImage(fxCanvas, -shift, 0);
         ctx.restore();
       }
 
-      const sliceCount = Math.max(2, Math.round((effThresh / 245) * 18) + Math.round(lvl * 10));
-      const maxOffset = Math.round((baseParam / 80) * 140) + 12 + Math.round(lvl * 160);
+      const sliceCount = Math.max(2, Math.round((effThresh / 245) * 18) + Math.round(b.low * 12));
+      const maxOffset = Math.round((baseParam / 80) * 140) + 12 + Math.round(b.low * 180);
       for (let i = 0; i < sliceCount; i++) {
         if (Math.random() > (effThresh / 245) * 0.85) continue;
         const sy = Math.random() * OUT_H;
-        const sh = 6 + Math.random() * (baseParam * 2.2 + lvl * 28);
+        const sh = 6 + Math.random() * (baseParam * 2.2 + b.mid * 30);
         const dx = (Math.random() - 0.5) * 2 * maxOffset;
         ctx.drawImage(fxCanvas, 0, sy, OUT_W, sh, dx, sy, OUT_W, sh);
       }
@@ -677,24 +765,25 @@ function loop() {
         ctx.fillRect(0, y, OUT_W, 2);
       }
 
-      blobCountEl.textContent = audioToggle.checked ? 'GLITCH AUD' : 'GLITCH TOP';
+      blobCountEl.textContent = audioToggle.checked ? 'GLITCH 3B' : 'GLITCH TOP';
     } else {
       drawCover(procCtx, PROC_W, PROC_H);
       const imgData = procCtx.getImageData(0, 0, PROC_W, PROC_H);
       const luma = getLumaArray(imgData);
 
       if (mode === 'blob') {
-        const effThresh = Math.max(15, baseThresh - Math.round(lvl * 55));
+        const effThresh = Math.max(15, baseThresh - Math.round(b.low * 60));
         const { blobs, mask } = findBlobs(luma, effThresh, baseParam);
         updateTracking(blobs);
 
         if (showMask.checked) {
           const out = procCtx.createImageData(PROC_W, PROC_H);
+          const fgRgb = pal.rgb(255);
           for (let i = 0; i < mask.length; i++) {
-            const v = mask[i] ? 255 : 0;
-            out.data[i * 4] = v;
-            out.data[i * 4 + 1] = v;
-            out.data[i * 4 + 2] = v;
+            const on = mask[i];
+            out.data[i * 4] = on ? fgRgb[0] : 0;
+            out.data[i * 4 + 1] = on ? fgRgb[1] : 0;
+            out.data[i * 4 + 2] = on ? fgRgb[2] : 0;
             out.data[i * 4 + 3] = 255;
           }
           procCtx.putImageData(out, 0, 0);
@@ -705,8 +794,8 @@ function loop() {
         }
 
         if (showLines.checked && trackedBlobs.length > 1) {
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
-          ctx.lineWidth = 2 + lvl * 4;
+          ctx.strokeStyle = pal.line;
+          ctx.lineWidth = 2 + b.mid * 5;
           ctx.beginPath();
           for (let i = 0; i < trackedBlobs.length; i++) {
             for (let j = i + 1; j < trackedBlobs.length; j++) {
@@ -718,46 +807,50 @@ function loop() {
         }
 
         ctx.font = '26px monospace';
-        for (const b of trackedBlobs) {
-          const bx = b.x * OUT_W;
-          const by = b.y * OUT_H;
-          const bw = b.w * OUT_W;
-          const bh = b.h * OUT_H;
-          ctx.strokeStyle = '#ffffff';
-          ctx.lineWidth = 2.5 + lvl * 4.5;
+        const jitter = audioToggle.checked ? (b.high * 8) : 0;
+        for (const bl of trackedBlobs) {
+          const bx = bl.x * OUT_W;
+          const by = bl.y * OUT_H;
+          const bw = bl.w * OUT_W;
+          const bh = bl.h * OUT_H;
+          ctx.strokeStyle = pal.fg;
+          ctx.lineWidth = 2.5 + b.low * 5;
           ctx.strokeRect(bx, by, bw, bh);
-          ctx.fillStyle = '#ffffff';
-          ctx.fillText(`ID ${b.id}`, bx, by - 10);
+          ctx.fillStyle = pal.fg;
+          const jx = (Math.random() - 0.5) * jitter;
+          const jy = (Math.random() - 0.5) * jitter;
+          ctx.fillText(`ID ${bl.id}`, bx + jx, by - 10 + jy);
         }
         blobCountEl.textContent = `${String(trackedBlobs.length).padStart(2, '0')} BLOBS`;
       } else if (mode === 'diff') {
         const out = procCtx.createImageData(PROC_W, PROC_H);
-        const decay = Math.min(0.97, 0.75 + (baseParam / 350) + (lvl * 0.12));
-        const sens = Math.max(6, (baseThresh * 0.25) - (lvl * 18));
+        const decay = Math.min(0.97, 0.75 + (baseParam / 350) + (b.low * 0.14));
+        const sens = Math.max(6, (baseThresh * 0.25) - (b.low * 18));
 
         for (let i = 0; i < luma.length; i++) {
           const diff = prevLuma ? Math.abs(luma[i] - prevLuma[i]) : 0;
           const val = diff > sens ? 255 : 0;
           trailBuffer[i] = Math.max(val, trailBuffer[i] * decay);
           const v = trailBuffer[i];
-          out.data[i * 4] = v;
-          out.data[i * 4 + 1] = v;
-          out.data[i * 4 + 2] = v;
+          const [r, g, blc] = v > 1 ? pal.rgb(v) : [0, 0, 0];
+          out.data[i * 4] = r;
+          out.data[i * 4 + 1] = g;
+          out.data[i * 4 + 2] = blc;
           out.data[i * 4 + 3] = 255;
         }
         prevLuma = luma;
         procCtx.putImageData(out, 0, 0);
         ctx.imageSmoothingEnabled = false;
         ctx.drawImage(procCanvas, 0, 0, OUT_W, OUT_H);
-        blobCountEl.textContent = audioToggle.checked ? 'DIFF AUD' : 'DIFF TOP';
+        blobCountEl.textContent = audioToggle.checked ? 'DIFF 3B' : 'DIFF TOP';
       } else if (mode === 'ascii') {
         ctx.fillStyle = '#000000';
         ctx.fillRect(0, 0, OUT_W, OUT_H);
         const chars = ' .:-=+*#%@';
-        const step = Math.max(5, Math.min(22, Math.round(baseParam / 4) + 5 + Math.round(lvl * 6)));
+        const step = Math.max(5, Math.min(22, Math.round(baseParam / 4) + 5 + Math.round(b.mid * 7)));
         const cellW = OUT_W / (PROC_W / (step / 2));
         const cellH = cellW * 1.15;
-        ctx.fillStyle = '#ffffff';
+        ctx.fillStyle = pal.fg;
         ctx.font = `${Math.round(cellH)}px monospace`;
 
         for (let y = 0; y < OUT_H; y += cellH) {
@@ -771,12 +864,12 @@ function loop() {
             }
           }
         }
-        blobCountEl.textContent = audioToggle.checked ? 'ASCII AUD' : 'ASCII MAT';
+        blobCountEl.textContent = audioToggle.checked ? 'ASCII 3B' : 'ASCII MAT';
       }
     }
 
-    if (showHud.checked) drawHudOverlay(lvl);
-    if (uiToggle.checked) drawUiOverlay(baseThresh, baseParam);
+    if (showHud.checked) drawHudOverlay(b, pal);
+    if (uiToggle.checked) drawUiOverlay(baseThresh, baseParam, pal);
 
     frames++;
     const now = performance.now();
