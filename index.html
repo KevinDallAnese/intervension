@@ -39,70 +39,30 @@
   </main>
 
   <section class="panel" aria-label="Controles">
-    <div class="panel-tabs" role="tablist" aria-label="Secciones">
-      <button class="tab-btn is-active" data-tab="fx" role="tab" aria-selected="true">FX / LAB</button>
-      <button class="tab-btn" data-tab="cam" role="tab" aria-selected="false">CAM / OPTICS</button>
+    <div class="mode-strip" role="tablist" aria-label="Efectos">
+      <button class="mode-btn is-active" data-mode="blob" role="tab" aria-selected="true">BLOB</button>
+      <button class="mode-btn" data-mode="glitch" role="tab" aria-selected="false">GLITCH</button>
+      <button class="mode-btn" data-mode="diff" role="tab" aria-selected="false">DIFF</button>
+      <button class="mode-btn" data-mode="ascii" role="tab" aria-selected="false">ASCII</button>
     </div>
 
-    <div class="tab-pane is-active" id="pane-fx" role="tabpanel">
-      <div class="mode-strip" role="tablist" aria-label="Efectos">
-        <button class="mode-btn is-active" data-mode="blob" role="tab" aria-selected="true">BLOB</button>
-        <button class="mode-btn" data-mode="glitch" role="tab" aria-selected="false">GLITCH</button>
-        <button class="mode-btn" data-mode="diff" role="tab" aria-selected="false">DIFF</button>
-        <button class="mode-btn" data-mode="ascii" role="tab" aria-selected="false">ASCII</button>
+    <div class="sliders">
+      <div class="control-row">
+        <label for="thresh">THRESH <span id="threshVal">150</span></label>
+        <input type="range" id="thresh" min="15" max="245" value="150">
       </div>
-
-      <div class="sliders">
-        <div class="control-row">
-          <label for="thresh">THRESH <span id="threshVal">150</span></label>
-          <input type="range" id="thresh" min="15" max="245" value="150">
-        </div>
-        <div class="control-row">
-          <label for="minArea">PARAM <span id="areaVal">12</span></label>
-          <input type="range" id="minArea" min="2" max="80" value="12">
-        </div>
-      </div>
-
-      <div class="toggles">
-        <label class="toggle"><input type="checkbox" id="showLines" checked><span>PLEXUS</span></label>
-        <label class="toggle"><input type="checkbox" id="showHud" checked><span>HUD</span></label>
-        <label class="toggle"><input type="checkbox" id="showMask"><span>MASK</span></label>
-        <label class="toggle"><input type="checkbox" id="audioToggle"><span>AUDIO</span></label>
-        <label class="toggle"><input type="checkbox" id="uiToggle" checked><span>UI</span></label>
+      <div class="control-row">
+        <label for="minArea">PARAM <span id="areaVal">12</span></label>
+        <input type="range" id="minArea" min="2" max="80" value="12">
       </div>
     </div>
 
-    <div class="tab-pane" id="pane-cam" role="tabpanel" hidden>
-      <div id="camEmptyMsg" class="cam-empty">Encendé la cámara (CAM ON) para detectar los controles ópticos que soporta tu celular.</div>
-      <div id="camControls" class="sliders cam-sliders" hidden>
-        <div class="control-row" id="row-zoom" hidden>
-          <label for="camZoom">ZOOM <span id="zoomVal">1.0</span></label>
-          <input type="range" id="camZoom">
-        </div>
-        <div class="control-row" id="row-exp" hidden>
-          <label for="camExp">EXP <span id="expVal">0</span></label>
-          <input type="range" id="camExp">
-        </div>
-        <div class="control-row" id="row-iso" hidden>
-          <label for="camIso">ISO <span id="isoVal">100</span></label>
-          <input type="range" id="camIso">
-        </div>
-        <div class="control-row" id="row-shutter" hidden>
-          <label for="camShutter">SHUTTER <span id="shutterVal">0</span></label>
-          <input type="range" id="camShutter">
-        </div>
-        <div class="control-row" id="row-focus" hidden>
-          <label for="camFocus">FOCUS <span id="focusVal">0</span></label>
-          <input type="range" id="camFocus">
-        </div>
-        <div class="control-row" id="row-wb" hidden>
-          <label for="camWb">WB (K) <span id="wbVal">5000</span></label>
-          <input type="range" id="camWb">
-        </div>
-        <div class="cam-actions-row">
-          <button id="camResetBtn" class="btn-secondary btn-compact" type="button">AUTO RESET</button>
-        </div>
-      </div>
+    <div class="toggles">
+      <label class="toggle"><input type="checkbox" id="showLines" checked><span>PLEXUS</span></label>
+      <label class="toggle"><input type="checkbox" id="showHud" checked><span>HUD</span></label>
+      <label class="toggle"><input type="checkbox" id="showMask"><span>MASK</span></label>
+      <label class="toggle"><input type="checkbox" id="audioToggle"><span>AUDIO</span></label>
+      <label class="toggle"><input type="checkbox" id="uiToggle" checked><span>UI</span></label>
     </div>
 
     <div class="actions">
