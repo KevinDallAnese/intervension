@@ -22,15 +22,11 @@ fxCanvas.width = OUT_W;
 fxCanvas.height = OUT_H;
 const fxCtx = fxCanvas.getContext('2d');
 
-// UI General
+// UI
 const statusText = document.getElementById('statusText');
 const fpsCounter = document.getElementById('fpsCounter');
 const blobCountEl = document.getElementById('blobCount');
 const errorMsg = document.getElementById('errorMsg');
-
-const tabBtns = document.querySelectorAll('.tab-btn');
-const paneFx = document.getElementById('pane-fx');
-const paneCam = document.getElementById('pane-cam');
 
 const modeBtns = document.querySelectorAll('.mode-btn');
 const threshInput = document.getElementById('thresh');
@@ -49,24 +45,9 @@ const switchBtn = document.getElementById('switchBtn');
 const recBtn = document.getElementById('recBtn');
 const videoInput = document.getElementById('videoInput');
 
-// UI Óptica / Cámara manual
-const camEmptyMsg = document.getElementById('camEmptyMsg');
-const camControls = document.getElementById('camControls');
-const camResetBtn = document.getElementById('camResetBtn');
-
-const camInputs = {
-  zoom: { row: document.getElementById('row-zoom'), input: document.getElementById('camZoom'), val: document.getElementById('zoomVal') },
-  exposureCompensation: { row: document.getElementById('row-exp'), input: document.getElementById('camExp'), val: document.getElementById('expVal') },
-  iso: { row: document.getElementById('row-iso'), input: document.getElementById('camIso'), val: document.getElementById('isoVal') },
-  exposureTime: { row: document.getElementById('row-shutter'), input: document.getElementById('camShutter'), val: document.getElementById('shutterVal') },
-  focusDistance: { row: document.getElementById('row-focus'), input: document.getElementById('camFocus'), val: document.getElementById('focusVal') },
-  colorTemperature: { row: document.getElementById('row-wb'), input: document.getElementById('camWb'), val: document.getElementById('wbVal') }
-};
-
 let mode = 'blob';
 let facingMode = 'environment';
 let currentStream = null;
-let currentVideoTrack = null;
 let animationId = null;
 
 // Tracking
@@ -101,21 +82,6 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-// Cambio de pestañas FX / CAM
-tabBtns.forEach(btn => {
-  btn.addEventListener('click', () => {
-    tabBtns.forEach(b => {
-      b.classList.remove('is-active');
-      b.setAttribute('aria-selected', 'false');
-    });
-    btn.classList.add('is-active');
-    btn.setAttribute('aria-selected', 'true');
-    const target = btn.dataset.tab;
-    paneFx.hidden = target !== 'fx';
-    paneCam.hidden = target !== 'cam';
-  });
-});
-
 modeBtns.forEach(btn => {
   btn.addEventListener('click', () => {
     modeBtns.forEach(b => {
@@ -140,83 +106,6 @@ function showError(msg) {
 function hideError() {
   errorMsg.hidden = true;
 }
-
-// Detección automática de controles de cámara soportados por el hardware
-function setupCameraControls(track) {
-  Object.values(camInputs).forEach(c => { c.row.hidden = true; });
-  if (!track || typeof track.getCapabilities !== 'function') {
-    camEmptyMsg.textContent = 'Este navegador no expone controles ópticos manuales para la cámara.';
-    camEmptyMsg.hidden = false;
-    camControls.hidden = true;
-    return;
-  }
-
-  const caps = track.getCapabilities();
-  const settings = typeof track.getSettings === 'function' ? track.getSettings() : {};
-  let supportedCount = 0;
-
-  Object.entries(camInputs).forEach(([key, ui]) => {
-    const cap = caps[key];
-    if (cap && typeof cap === 'object' && typeof cap.min === 'number' && typeof cap.max === 'number') {
-      ui.input.min = cap.min;
-      ui.input.max = cap.max;
-      ui.input.step = cap.step || 1;
-      const initial = settings[key] !== undefined ? settings[key] : cap.min;
-      ui.input.value = initial;
-      ui.val.textContent = Number.isInteger(Number(ui.input.step)) ? Math.round(initial) : Number(initial).toFixed(1);
-      ui.row.hidden = false;
-      supportedCount++;
-
-      ui.input.oninput = async () => {
-        const num = parseFloat(ui.input.value);
-        ui.val.textContent = Number.isInteger(Number(ui.input.step)) ? Math.round(num) : num.toFixed(1);
-        const advanced = {};
-        if (key === 'exposureTime' && caps.exposureMode && caps.exposureMode.includes('manual')) {
-          advanced.exposureMode = 'manual';
-        }
-        if (key === 'focusDistance' && caps.focusMode && caps.focusMode.includes('manual')) {
-          advanced.focusMode = 'manual';
-        }
-        if (key === 'colorTemperature' && caps.whiteBalanceMode && caps.whiteBalanceMode.includes('manual')) {
-          advanced.whiteBalanceMode = 'manual';
-        }
-        advanced[key] = num;
-        try {
-          await track.applyConstraints({ advanced: [advanced] });
-        } catch (err) {
-          // Algunos sensores rechazan valores límite silenciosamente
-        }
-      };
-    }
-  });
-
-  if (supportedCount > 0) {
-    camEmptyMsg.hidden = true;
-    camControls.hidden = false;
-  } else {
-    camEmptyMsg.textContent = 'Tu cámara/navegador no reporta controles ópticos manuales.';
-    camEmptyMsg.hidden = false;
-    camControls.hidden = true;
-  }
-}
-
-camResetBtn.addEventListener('click', async () => {
-  if (!currentVideoTrack || typeof currentVideoTrack.getCapabilities !== 'function') return;
-  const caps = currentVideoTrack.getCapabilities();
-  const advanced = {};
-  if (caps.exposureMode && caps.exposureMode.includes('continuous')) advanced.exposureMode = 'continuous';
-  if (caps.focusMode && caps.focusMode.includes('continuous')) advanced.focusMode = 'continuous';
-  if (caps.whiteBalanceMode && caps.whiteBalanceMode.includes('continuous')) advanced.whiteBalanceMode = 'continuous';
-  if (caps.zoom) advanced.zoom = caps.zoom.min;
-  if (caps.exposureCompensation) advanced.exposureCompensation = 0;
-
-  try {
-    await currentVideoTrack.applyConstraints({ advanced: [advanced] });
-    setupCameraControls(currentVideoTrack);
-  } catch (err) {
-    showError('No se pudo resetear la óptica: ' + err.message);
-  }
-});
 
 async function enableAudio() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -284,7 +173,6 @@ function stopStream() {
     currentStream.getTracks().forEach(t => t.stop());
     currentStream = null;
   }
-  currentVideoTrack = null;
   if (animationId) {
     cancelAnimationFrame(animationId);
     animationId = null;
@@ -313,10 +201,8 @@ async function startCamera() {
       audio: false
     });
     currentStream = stream;
-    currentVideoTrack = stream.getVideoTracks()[0] || null;
     video.srcObject = stream;
     await video.play();
-    setupCameraControls(currentVideoTrack);
     statusText.textContent = 'LIVE';
     recBtn.disabled = false;
     loop();
@@ -340,9 +226,6 @@ videoInput.addEventListener('change', (e) => {
   trackedBlobs = [];
   prevLuma = null;
   trailBuffer.fill(0);
-  camEmptyMsg.textContent = 'Los controles ópticos solo están disponibles con la cámara en vivo.';
-  camEmptyMsg.hidden = false;
-  camControls.hidden = true;
 
   video.srcObject = null;
   video.src = URL.createObjectURL(file);
