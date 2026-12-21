@@ -16,7 +16,7 @@ procCanvas.width = PROC_W;
 procCanvas.height = PROC_H;
 const procCtx = procCanvas.getContext('2d', { willReadFrequently: true });
 
-// Buffer auxiliar para GLITCH y SLIT-SCAN (corre en GPU sin leer píxeles)
+// Buffer auxiliar para GLITCH (corre en GPU sin leer píxeles)
 const fxCanvas = document.createElement('canvas');
 fxCanvas.width = OUT_W;
 fxCanvas.height = OUT_H;
@@ -37,6 +37,7 @@ const areaVal = document.getElementById('areaVal');
 const showLines = document.getElementById('showLines');
 const showHud = document.getElementById('showHud');
 const showMask = document.getElementById('showMask');
+const audioToggle = document.getElementById('audioToggle');
 
 const camBtn = document.getElementById('camBtn');
 const switchBtn = document.getElementById('switchBtn');
@@ -55,6 +56,13 @@ let trackedBlobs = [];
 // Frame diff
 let prevLuma = null;
 let trailBuffer = new Float32Array(PROC_W * PROC_H);
+
+// Audio reactivo (Web Audio API)
+let audioCtx = null;
+let analyser = null;
+let audioData = null;
+let audioStream = null;
+let audioLevel = 0; // 0 a 1 suavizado
 
 // Grabación
 let mediaRecorder = null;
@@ -82,10 +90,6 @@ modeBtns.forEach(btn => {
     btn.setAttribute('aria-selected', 'true');
     mode = btn.dataset.mode;
     if (mode === 'diff') trailBuffer.fill(0);
-    if (mode === 'slit') {
-      fxCtx.fillStyle = '#000000';
-      fxCtx.fillRect(0, 0, OUT_W, OUT_H);
-    }
   });
 });
 
@@ -99,6 +103,67 @@ function showError(msg) {
 
 function hideError() {
   errorMsg.hidden = true;
+}
+
+async function enableAudio() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showError('Este entorno no permite micrófono.');
+    audioToggle.checked = false;
+    return;
+  }
+  try {
+    audioStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    audioCtx = new AudioContextClass();
+    const source = audioCtx.createMediaStreamSource(audioStream);
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 256;
+    analyser.smoothingTimeConstant = 0.65;
+    source.connect(analyser);
+    audioData = new Uint8Array(analyser.frequencyBinCount);
+    hideError();
+  } catch (err) {
+    showError('Error de micrófono: ' + err.message);
+    audioToggle.checked = false;
+  }
+}
+
+function disableAudio() {
+  if (audioStream) {
+    audioStream.getTracks().forEach(t => t.stop());
+    audioStream = null;
+  }
+  if (audioCtx) {
+    audioCtx.close().catch(() => {});
+    audioCtx = null;
+  }
+  analyser = null;
+  audioData = null;
+  audioLevel = 0;
+}
+
+audioToggle.addEventListener('change', () => {
+  if (audioToggle.checked) {
+    enableAudio();
+  } else {
+    disableAudio();
+  }
+});
+
+function updateAudioLevel() {
+  if (!analyser || !audioData) {
+    audioLevel *= 0.85;
+    return 0;
+  }
+  analyser.getByteFrequencyData(audioData);
+  let sum = 0;
+  for (let i = 0; i < audioData.length; i++) {
+    sum += audioData[i];
+  }
+  const avg = sum / audioData.length / 255; // 0..1
+  const boosted = Math.min(1, avg * 2.2);
+  audioLevel = audioLevel * 0.65 + boosted * 0.35;
+  return audioLevel;
 }
 
 function stopStream() {
@@ -118,8 +183,6 @@ async function startCamera() {
   trackedBlobs = [];
   prevLuma = null;
   trailBuffer.fill(0);
-  fxCtx.fillStyle = '#000000';
-  fxCtx.fillRect(0, 0, OUT_W, OUT_H);
 
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     showError('Este entorno no permite cámara. Abrí la app desde HTTPS (GitHub Pages).');
@@ -161,8 +224,6 @@ videoInput.addEventListener('change', (e) => {
   trackedBlobs = [];
   prevLuma = null;
   trailBuffer.fill(0);
-  fxCtx.fillStyle = '#000000';
-  fxCtx.fillRect(0, 0, OUT_W, OUT_H);
 
   video.srcObject = null;
   video.src = URL.createObjectURL(file);
@@ -328,7 +389,7 @@ function updateTracking(detections) {
   }
 }
 
-function drawHudOverlay() {
+function drawHudOverlay(lvl) {
   ctx.save();
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
   ctx.lineWidth = 2;
@@ -336,9 +397,10 @@ function drawHudOverlay() {
   // Crosshair central
   const mx = OUT_W / 2;
   const my = OUT_H / 2;
+  const crossSize = 30 + (audioToggle.checked ? lvl * 28 : 0);
   ctx.beginPath();
-  ctx.moveTo(mx - 30, my); ctx.lineTo(mx + 30, my);
-  ctx.moveTo(mx, my - 30); ctx.lineTo(mx, my + 30);
+  ctx.moveTo(mx - crossSize, my); ctx.lineTo(mx + crossSize, my);
+  ctx.moveTo(mx, my - crossSize); ctx.lineTo(mx, my + crossSize);
   ctx.stroke();
 
   // Grilla sutil
@@ -363,75 +425,64 @@ function drawHudOverlay() {
   ctx.fillText(`MODE // ${mode.toUpperCase()}`, 38, 68);
   ctx.fillText(`${timeStr}`, OUT_W - 170, 68);
   ctx.fillText(`TRK ${String(trackedBlobs.length).padStart(2, '0')}`, 38, OUT_H - 48);
+
+  if (audioToggle.checked) {
+    const barW = Math.round(lvl * 180);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
+    ctx.fillRect(OUT_W - 220, OUT_H - 64, 180, 12);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(OUT_W - 220, OUT_H - 64, barW, 12);
+  }
   ctx.restore();
 }
 
 function loop() {
   if (video.readyState >= 2 && !video.paused && !video.ended) {
-    const threshold = parseInt(threshInput.value, 10);
-    const param = parseInt(minAreaInput.value, 10);
+    const baseThresh = parseInt(threshInput.value, 10);
+    const baseParam = parseInt(minAreaInput.value, 10);
+    const lvl = audioToggle.checked ? updateAudioLevel() : 0;
 
-    if (mode === 'slit') {
-      // Slit-Scan temporal en GPU a 1080x1920
-      const stripH = Math.max(2, Math.round(param * 0.45));
-      const scanY = Math.round(((threshold - 15) / 230) * (OUT_H - stripH));
-
-      // Empujar el historial hacia abajo desde scanY
-      fxCtx.drawImage(fxCanvas, 0, scanY, OUT_W, OUT_H - scanY - stripH, 0, scanY + stripH, OUT_W, OUT_H - scanY - stripH);
-
-      // Dibujar cámara en vivo en la parte superior y congelar la franja en scanY
-      drawCover(ctx, OUT_W, OUT_H);
-      fxCtx.drawImage(canvas, 0, scanY, OUT_W, stripH, 0, scanY, OUT_W, stripH);
-
-      // Mostrar video vivo arriba de la línea y el rastro Slit-Scan debajo
-      ctx.drawImage(fxCanvas, 0, scanY, OUT_W, OUT_H - scanY, 0, scanY, OUT_W, OUT_H - scanY);
-
-      // Línea guía donde se está escaneando
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
-      ctx.fillRect(0, scanY, OUT_W, 2);
-
-      blobCountEl.textContent = 'SLIT SCAN';
-    } else if (mode === 'glitch') {
-      // Base limpia en Full HD
+    if (mode === 'glitch') {
       drawCover(fxCtx, OUT_W, OUT_H);
       ctx.drawImage(fxCanvas, 0, 0, OUT_W, OUT_H);
 
-      // Separación cromática sutil con compositing (rápido en GPU)
-      const shift = Math.round((param / 80) * 28) + 2;
-      if (Math.random() < (threshold / 245) * 0.75 + 0.15) {
+      const audioBoost = audioToggle.checked ? lvl * 90 : 0;
+      const effThresh = Math.min(245, baseThresh + audioBoost);
+      const shift = Math.round((baseParam / 80) * 28) + 2 + Math.round(lvl * 40);
+
+      if (Math.random() < (effThresh / 245) * 0.75 + 0.15) {
         ctx.save();
         ctx.globalCompositeOperation = 'screen';
-        ctx.globalAlpha = 0.28;
+        ctx.globalAlpha = 0.28 + lvl * 0.22;
         ctx.drawImage(fxCanvas, shift, 0);
         ctx.drawImage(fxCanvas, -shift, 0);
         ctx.restore();
       }
 
-      // Cortes horizontales aleatorios
-      const sliceCount = Math.max(2, Math.round((threshold / 245) * 18));
-      const maxOffset = Math.round((param / 80) * 140) + 12;
+      const sliceCount = Math.max(2, Math.round((effThresh / 245) * 18) + Math.round(lvl * 10));
+      const maxOffset = Math.round((baseParam / 80) * 140) + 12 + Math.round(lvl * 160);
       for (let i = 0; i < sliceCount; i++) {
-        if (Math.random() > (threshold / 245) * 0.85) continue;
+        if (Math.random() > (effThresh / 245) * 0.85) continue;
         const sy = Math.random() * OUT_H;
-        const sh = 6 + Math.random() * (param * 2.2);
+        const sh = 6 + Math.random() * (baseParam * 2.2 + lvl * 28);
         const dx = (Math.random() - 0.5) * 2 * maxOffset;
         ctx.drawImage(fxCanvas, 0, sy, OUT_W, sh, dx, sy, OUT_W, sh);
       }
 
-      // Scanlines CRT finas
       ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
       for (let y = 0; y < OUT_H; y += 6) {
         ctx.fillRect(0, y, OUT_W, 2);
       }
 
-      blobCountEl.textContent = 'GLITCH TOP';
+      blobCountEl.textContent = audioToggle.checked ? 'GLITCH AUD' : 'GLITCH TOP';
     } else {
       drawCover(procCtx, PROC_W, PROC_H);
       const imgData = procCtx.getImageData(0, 0, PROC_W, PROC_H);
       const luma = getLumaArray(imgData);
 
       if (mode === 'blob') {
-        const { blobs, mask } = findBlobs(luma, threshold, param);
+        const effThresh = Math.max(15, baseThresh - Math.round(lvl * 55));
+        const { blobs, mask } = findBlobs(luma, effThresh, baseParam);
         updateTracking(blobs);
 
         if (showMask.checked) {
@@ -452,7 +503,7 @@ function loop() {
 
         if (showLines.checked && trackedBlobs.length > 1) {
           ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
-          ctx.lineWidth = 2;
+          ctx.lineWidth = 2 + lvl * 4;
           ctx.beginPath();
           for (let i = 0; i < trackedBlobs.length; i++) {
             for (let j = i + 1; j < trackedBlobs.length; j++) {
@@ -470,7 +521,7 @@ function loop() {
           const bw = b.w * OUT_W;
           const bh = b.h * OUT_H;
           ctx.strokeStyle = '#ffffff';
-          ctx.lineWidth = 2.5;
+          ctx.lineWidth = 2.5 + lvl * 4.5;
           ctx.strokeRect(bx, by, bw, bh);
           ctx.fillStyle = '#ffffff';
           ctx.fillText(`ID ${b.id}`, bx, by - 10);
@@ -478,8 +529,8 @@ function loop() {
         blobCountEl.textContent = `${String(trackedBlobs.length).padStart(2, '0')} BLOBS`;
       } else if (mode === 'diff') {
         const out = procCtx.createImageData(PROC_W, PROC_H);
-        const decay = 0.75 + Math.min(0.22, param / 350);
-        const sens = Math.max(8, threshold * 0.25);
+        const decay = Math.min(0.97, 0.75 + (baseParam / 350) + (lvl * 0.12));
+        const sens = Math.max(6, (baseThresh * 0.25) - (lvl * 18));
 
         for (let i = 0; i < luma.length; i++) {
           const diff = prevLuma ? Math.abs(luma[i] - prevLuma[i]) : 0;
@@ -495,12 +546,12 @@ function loop() {
         procCtx.putImageData(out, 0, 0);
         ctx.imageSmoothingEnabled = false;
         ctx.drawImage(procCanvas, 0, 0, OUT_W, OUT_H);
-        blobCountEl.textContent = 'DIFF TOP';
+        blobCountEl.textContent = audioToggle.checked ? 'DIFF AUD' : 'DIFF TOP';
       } else if (mode === 'ascii') {
         ctx.fillStyle = '#000000';
         ctx.fillRect(0, 0, OUT_W, OUT_H);
         const chars = ' .:-=+*#%@';
-        const step = Math.max(6, Math.min(20, Math.round(param / 4) + 5));
+        const step = Math.max(5, Math.min(22, Math.round(baseParam / 4) + 5 + Math.round(lvl * 6)));
         const cellW = OUT_W / (PROC_W / (step / 2));
         const cellH = cellW * 1.15;
         ctx.fillStyle = '#ffffff';
@@ -511,17 +562,17 @@ function loop() {
             const px = Math.min(PROC_W - 1, Math.floor((x / OUT_W) * PROC_W));
             const py = Math.min(PROC_H - 1, Math.floor((y / OUT_H) * PROC_H));
             const l = luma[py * PROC_W + px];
-            if (l > threshold * 0.25) {
+            if (l > baseThresh * 0.25) {
               const ci = Math.min(chars.length - 1, Math.floor((l / 255) * chars.length));
               ctx.fillText(chars[ci], x, y);
             }
           }
         }
-        blobCountEl.textContent = 'ASCII MAT';
+        blobCountEl.textContent = audioToggle.checked ? 'ASCII AUD' : 'ASCII MAT';
       }
     }
 
-    if (showHud.checked) drawHudOverlay();
+    if (showHud.checked) drawHudOverlay(lvl);
 
     // FPS
     frames++;
