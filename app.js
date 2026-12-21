@@ -22,11 +22,15 @@ fxCanvas.width = OUT_W;
 fxCanvas.height = OUT_H;
 const fxCtx = fxCanvas.getContext('2d');
 
-// UI
+// UI General
 const statusText = document.getElementById('statusText');
 const fpsCounter = document.getElementById('fpsCounter');
 const blobCountEl = document.getElementById('blobCount');
 const errorMsg = document.getElementById('errorMsg');
+
+const tabBtns = document.querySelectorAll('.tab-btn');
+const paneFx = document.getElementById('pane-fx');
+const paneCam = document.getElementById('pane-cam');
 
 const modeBtns = document.querySelectorAll('.mode-btn');
 const threshInput = document.getElementById('thresh');
@@ -45,9 +49,24 @@ const switchBtn = document.getElementById('switchBtn');
 const recBtn = document.getElementById('recBtn');
 const videoInput = document.getElementById('videoInput');
 
+// UI Óptica / Cámara manual
+const camEmptyMsg = document.getElementById('camEmptyMsg');
+const camControls = document.getElementById('camControls');
+const camResetBtn = document.getElementById('camResetBtn');
+
+const camInputs = {
+  zoom: { row: document.getElementById('row-zoom'), input: document.getElementById('camZoom'), val: document.getElementById('zoomVal') },
+  exposureCompensation: { row: document.getElementById('row-exp'), input: document.getElementById('camExp'), val: document.getElementById('expVal') },
+  iso: { row: document.getElementById('row-iso'), input: document.getElementById('camIso'), val: document.getElementById('isoVal') },
+  exposureTime: { row: document.getElementById('row-shutter'), input: document.getElementById('camShutter'), val: document.getElementById('shutterVal') },
+  focusDistance: { row: document.getElementById('row-focus'), input: document.getElementById('camFocus'), val: document.getElementById('focusVal') },
+  colorTemperature: { row: document.getElementById('row-wb'), input: document.getElementById('camWb'), val: document.getElementById('wbVal') }
+};
+
 let mode = 'blob';
 let facingMode = 'environment';
 let currentStream = null;
+let currentVideoTrack = null;
 let animationId = null;
 
 // Tracking
@@ -63,7 +82,7 @@ let audioCtx = null;
 let analyser = null;
 let audioData = null;
 let audioStream = null;
-let audioLevel = 0; // 0 a 1 suavizado
+let audioLevel = 0;
 
 // Grabación
 let mediaRecorder = null;
@@ -75,12 +94,27 @@ let lastTime = performance.now();
 let frames = 0;
 let currentFps = 0;
 
-// Service Worker (Offline)
+// Service Worker (Auto-update Network First)
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   });
 }
+
+// Cambio de pestañas FX / CAM
+tabBtns.forEach(btn => {
+  btn.addEventListener('click', () => {
+    tabBtns.forEach(b => {
+      b.classList.remove('is-active');
+      b.setAttribute('aria-selected', 'false');
+    });
+    btn.classList.add('is-active');
+    btn.setAttribute('aria-selected', 'true');
+    const target = btn.dataset.tab;
+    paneFx.hidden = target !== 'fx';
+    paneCam.hidden = target !== 'cam';
+  });
+});
 
 modeBtns.forEach(btn => {
   btn.addEventListener('click', () => {
@@ -106,6 +140,83 @@ function showError(msg) {
 function hideError() {
   errorMsg.hidden = true;
 }
+
+// Detección automática de controles de cámara soportados por el hardware
+function setupCameraControls(track) {
+  Object.values(camInputs).forEach(c => { c.row.hidden = true; });
+  if (!track || typeof track.getCapabilities !== 'function') {
+    camEmptyMsg.textContent = 'Este navegador no expone controles ópticos manuales para la cámara.';
+    camEmptyMsg.hidden = false;
+    camControls.hidden = true;
+    return;
+  }
+
+  const caps = track.getCapabilities();
+  const settings = typeof track.getSettings === 'function' ? track.getSettings() : {};
+  let supportedCount = 0;
+
+  Object.entries(camInputs).forEach(([key, ui]) => {
+    const cap = caps[key];
+    if (cap && typeof cap === 'object' && typeof cap.min === 'number' && typeof cap.max === 'number') {
+      ui.input.min = cap.min;
+      ui.input.max = cap.max;
+      ui.input.step = cap.step || 1;
+      const initial = settings[key] !== undefined ? settings[key] : cap.min;
+      ui.input.value = initial;
+      ui.val.textContent = Number.isInteger(Number(ui.input.step)) ? Math.round(initial) : Number(initial).toFixed(1);
+      ui.row.hidden = false;
+      supportedCount++;
+
+      ui.input.oninput = async () => {
+        const num = parseFloat(ui.input.value);
+        ui.val.textContent = Number.isInteger(Number(ui.input.step)) ? Math.round(num) : num.toFixed(1);
+        const advanced = {};
+        if (key === 'exposureTime' && caps.exposureMode && caps.exposureMode.includes('manual')) {
+          advanced.exposureMode = 'manual';
+        }
+        if (key === 'focusDistance' && caps.focusMode && caps.focusMode.includes('manual')) {
+          advanced.focusMode = 'manual';
+        }
+        if (key === 'colorTemperature' && caps.whiteBalanceMode && caps.whiteBalanceMode.includes('manual')) {
+          advanced.whiteBalanceMode = 'manual';
+        }
+        advanced[key] = num;
+        try {
+          await track.applyConstraints({ advanced: [advanced] });
+        } catch (err) {
+          // Algunos sensores rechazan valores límite silenciosamente
+        }
+      };
+    }
+  });
+
+  if (supportedCount > 0) {
+    camEmptyMsg.hidden = true;
+    camControls.hidden = false;
+  } else {
+    camEmptyMsg.textContent = 'Tu cámara/navegador no reporta controles ópticos manuales.';
+    camEmptyMsg.hidden = false;
+    camControls.hidden = true;
+  }
+}
+
+camResetBtn.addEventListener('click', async () => {
+  if (!currentVideoTrack || typeof currentVideoTrack.getCapabilities !== 'function') return;
+  const caps = currentVideoTrack.getCapabilities();
+  const advanced = {};
+  if (caps.exposureMode && caps.exposureMode.includes('continuous')) advanced.exposureMode = 'continuous';
+  if (caps.focusMode && caps.focusMode.includes('continuous')) advanced.focusMode = 'continuous';
+  if (caps.whiteBalanceMode && caps.whiteBalanceMode.includes('continuous')) advanced.whiteBalanceMode = 'continuous';
+  if (caps.zoom) advanced.zoom = caps.zoom.min;
+  if (caps.exposureCompensation) advanced.exposureCompensation = 0;
+
+  try {
+    await currentVideoTrack.applyConstraints({ advanced: [advanced] });
+    setupCameraControls(currentVideoTrack);
+  } catch (err) {
+    showError('No se pudo resetear la óptica: ' + err.message);
+  }
+});
 
 async function enableAudio() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -162,7 +273,7 @@ function updateAudioLevel() {
   for (let i = 0; i < audioData.length; i++) {
     sum += audioData[i];
   }
-  const avg = sum / audioData.length / 255; // 0..1
+  const avg = sum / audioData.length / 255;
   const boosted = Math.min(1, avg * 2.2);
   audioLevel = audioLevel * 0.65 + boosted * 0.35;
   return audioLevel;
@@ -173,6 +284,7 @@ function stopStream() {
     currentStream.getTracks().forEach(t => t.stop());
     currentStream = null;
   }
+  currentVideoTrack = null;
   if (animationId) {
     cancelAnimationFrame(animationId);
     animationId = null;
@@ -201,8 +313,10 @@ async function startCamera() {
       audio: false
     });
     currentStream = stream;
+    currentVideoTrack = stream.getVideoTracks()[0] || null;
     video.srcObject = stream;
     await video.play();
+    setupCameraControls(currentVideoTrack);
     statusText.textContent = 'LIVE';
     recBtn.disabled = false;
     loop();
@@ -226,6 +340,9 @@ videoInput.addEventListener('change', (e) => {
   trackedBlobs = [];
   prevLuma = null;
   trailBuffer.fill(0);
+  camEmptyMsg.textContent = 'Los controles ópticos solo están disponibles con la cámara en vivo.';
+  camEmptyMsg.hidden = false;
+  camControls.hidden = true;
 
   video.srcObject = null;
   video.src = URL.createObjectURL(file);
@@ -396,7 +513,6 @@ function drawHudOverlay(lvl) {
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
   ctx.lineWidth = 2;
 
-  // Crosshair central
   const mx = OUT_W / 2;
   const my = OUT_H / 2;
   const crossSize = 30 + (audioToggle.checked ? lvl * 28 : 0);
@@ -405,7 +521,6 @@ function drawHudOverlay(lvl) {
   ctx.moveTo(mx, my - crossSize); ctx.lineTo(mx, my + crossSize);
   ctx.stroke();
 
-  // Grilla sutil
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
   ctx.lineWidth = 1;
   for (let x = OUT_W / 4; x < OUT_W; x += OUT_W / 4) {
@@ -429,14 +544,12 @@ function drawHudOverlay(lvl) {
   ctx.restore();
 }
 
-// Dibuja la interfaz de la app dentro del canvas para que salga en la grabación
-function drawUiOverlay(baseThresh, baseParam, lvl) {
+function drawUiOverlay(baseThresh, baseParam) {
   ctx.save();
   const topH = 98;
   const botH = 290;
   const accent = '#c9c3b8';
 
-  // --- Barra superior ---
   ctx.fillStyle = 'rgba(0, 0, 0, 0.88)';
   ctx.fillRect(0, 0, OUT_W, topH);
   ctx.strokeStyle = '#262626';
@@ -449,7 +562,6 @@ function drawUiOverlay(baseThresh, baseParam, lvl) {
   ctx.font = '600 32px Cinzel, Georgia, serif';
   ctx.fillText('TD CAM', 36, 60);
 
-  // Indicador REC o LIVE
   if (isRecording) {
     ctx.fillStyle = '#a83232';
     ctx.beginPath();
@@ -468,24 +580,18 @@ function drawUiOverlay(baseThresh, baseParam, lvl) {
   ctx.fillText(`${fpsStr}  |  ${blobCountEl.textContent}`, OUT_W - 36, 56);
   ctx.textAlign = 'left';
 
-  // --- Esquinas del visor ---
   const cLen = 28;
   const cTop = topH + 22;
   const cBot = OUT_H - botH - 22;
   ctx.strokeStyle = 'rgba(201, 195, 184, 0.65)';
   ctx.lineWidth = 2.5;
   ctx.beginPath();
-  // TL
   ctx.moveTo(22, cTop + cLen); ctx.lineTo(22, cTop); ctx.lineTo(22 + cLen, cTop);
-  // TR
   ctx.moveTo(OUT_W - 22 - cLen, cTop); ctx.lineTo(OUT_W - 22, cTop); ctx.lineTo(OUT_W - 22, cTop + cLen);
-  // BL
   ctx.moveTo(22, cBot - cLen); ctx.lineTo(22, cBot); ctx.lineTo(22 + cLen, cBot);
-  // BR
   ctx.moveTo(OUT_W - 22 - cLen, cBot); ctx.lineTo(OUT_W - 22, cBot); ctx.lineTo(OUT_W - 22, cBot - cLen);
   ctx.stroke();
 
-  // --- Panel inferior ---
   const py = OUT_H - botH;
   ctx.fillStyle = 'rgba(10, 10, 10, 0.90)';
   ctx.fillRect(0, py, OUT_W, botH);
@@ -495,7 +601,6 @@ function drawUiOverlay(baseThresh, baseParam, lvl) {
   ctx.moveTo(0, py); ctx.lineTo(OUT_W, py);
   ctx.stroke();
 
-  // Botones de modo
   const modes = ['blob', 'glitch', 'diff', 'ascii'];
   const gap = 14;
   const btnW = (OUT_W - 72 - gap * 3) / 4;
@@ -517,7 +622,6 @@ function drawUiOverlay(baseThresh, baseParam, lvl) {
     ctx.fillText(m.toUpperCase(), bx + btnW / 2, btnY + btnH / 2 + 1);
   });
 
-  // Sliders THRESH / PARAM
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   const drawSliderRow = (label, value, min, max, ry) => {
@@ -539,7 +643,6 @@ function drawUiOverlay(baseThresh, baseParam, lvl) {
   drawSliderRow('THRESH', baseThresh, 15, 245, py + 132);
   drawSliderRow('PARAM', baseParam, 2, 80, py + 188);
 
-  // Indicadores inferiores de estado
   const tags = [
     ['PLEXUS', showLines.checked],
     ['HUD', showHud.checked],
@@ -699,9 +802,8 @@ function loop() {
     }
 
     if (showHud.checked) drawHudOverlay(lvl);
-    if (uiToggle.checked) drawUiOverlay(baseThresh, baseParam, lvl);
+    if (uiToggle.checked) drawUiOverlay(baseThresh, baseParam);
 
-    // FPS
     frames++;
     const now = performance.now();
     if (now - lastTime >= 500) {
