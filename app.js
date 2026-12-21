@@ -129,8 +129,11 @@ let torchOn = false;
 let isFileSource = false;
 let animationId = null;
 
-// Tracking + Estelas
-const MAX_TRAIL = 14;
+// Tracking optimizado + Estelas
+const MAX_TRAIL = 10;
+const MAX_BLOBS = 8;
+const MAX_PLEXUS_DIST = 0.42;
+const MAX_BLOB_AREA = Math.floor(PROC_W * PROC_H * 0.22); // Ignora piso/paredes gigantes
 let nextId = 1;
 let trackedBlobs = [];
 
@@ -379,7 +382,6 @@ async function startCamera() {
     video.srcObject = stream;
     await video.play();
     checkTorchSupport(stream);
-    // Espeja automáticamente al cambiar a cámara frontal
     mirrorToggle.checked = facingMode === 'user';
     statusText.textContent = 'LIVE';
     recBtn.disabled = false;
@@ -575,7 +577,8 @@ function findBlobs(luma, threshold, minArea, invert) {
           if (cy < PROC_H - 1 && mask[curr + PROC_W] && !visited[curr + PROC_W]) { visited[curr + PROC_W] = 1; stack.push(curr + PROC_W); }
         }
 
-        if (area >= minArea) {
+        // Ignora manchas minúsculas y fondos gigantes (piso/pared)
+        if (area >= minArea && area <= MAX_BLOB_AREA) {
           blobs.push({
             x: minX / PROC_W,
             y: minY / PROC_H,
@@ -589,6 +592,13 @@ function findBlobs(luma, threshold, minArea, invert) {
       }
     }
   }
+
+  // Ordena por tamaño y recorta al máximo para no saturar FPS en el celu
+  if (blobs.length > MAX_BLOBS) {
+    blobs.sort((a, b) => b.area - a.area);
+    blobs.length = MAX_BLOBS;
+  }
+
   return { blobs, mask };
 }
 
@@ -610,7 +620,7 @@ function updateTracking(detections) {
     if (bestIdx !== -1) {
       const det = detections[bestIdx];
       tb.x = det.x; tb.y = det.y; tb.w = det.w; tb.h = det.h;
-      tb.cx = det.cx; tb.cy = det.cy;
+      tb.cx = det.cx; tb.cy = det.cy; tb.area = det.area;
       tb.trail.push({ x: det.cx, y: det.cy });
       if (tb.trail.length > MAX_TRAIL) tb.trail.shift();
       tb.lost = 0;
@@ -622,7 +632,7 @@ function updateTracking(detections) {
 
   trackedBlobs = trackedBlobs.filter(tb => tb.lost <= 5);
   for (let i = 0; i < detections.length; i++) {
-    if (!matched.has(i)) {
+    if (!matched.has(i) && trackedBlobs.length < MAX_BLOBS) {
       const det = detections[i];
       trackedBlobs.push({
         id: nextId++,
@@ -881,29 +891,35 @@ function loop() {
           drawCover(ctx, OUT_W, OUT_H);
         }
 
-        // Estelas de trayectoria con desvanecimiento progresivo
+        // Estelas en UNA sola pasada por blob (mucho más rápido al grabar)
+        ctx.strokeStyle = `rgba(${pal.trailRgb}, 0.55)`;
+        ctx.lineWidth = 3 + b.mid * 4;
         for (const bl of trackedBlobs) {
           if (bl.trail.length > 1) {
+            ctx.beginPath();
+            ctx.moveTo(bl.trail[0].x * OUT_W, bl.trail[0].y * OUT_H);
             for (let i = 1; i < bl.trail.length; i++) {
-              const alpha = (i / bl.trail.length) * 0.85;
-              ctx.strokeStyle = `rgba(${pal.trailRgb}, ${alpha.toFixed(2)})`;
-              ctx.lineWidth = 2 + (i / bl.trail.length) * (4 + b.mid * 5);
-              ctx.beginPath();
-              ctx.moveTo(bl.trail[i - 1].x * OUT_W, bl.trail[i - 1].y * OUT_H);
               ctx.lineTo(bl.trail[i].x * OUT_W, bl.trail[i].y * OUT_H);
-              ctx.stroke();
             }
+            ctx.stroke();
           }
         }
 
+        // PLEXUS solo entre blobs cercanos (evita la telaraña a un punto muerto)
         if (showLines.checked && trackedBlobs.length > 1) {
           ctx.strokeStyle = pal.line;
-          ctx.lineWidth = 2 + b.mid * 5;
+          ctx.lineWidth = 2 + b.mid * 4;
           ctx.beginPath();
           for (let i = 0; i < trackedBlobs.length; i++) {
             for (let j = i + 1; j < trackedBlobs.length; j++) {
-              ctx.moveTo(trackedBlobs[i].cx * OUT_W, trackedBlobs[i].cy * OUT_H);
-              ctx.lineTo(trackedBlobs[j].cx * OUT_W, trackedBlobs[j].cy * OUT_H);
+              const dist = Math.hypot(
+                trackedBlobs[i].cx - trackedBlobs[j].cx,
+                trackedBlobs[i].cy - trackedBlobs[j].cy
+              );
+              if (dist <= MAX_PLEXUS_DIST) {
+                ctx.moveTo(trackedBlobs[i].cx * OUT_W, trackedBlobs[i].cy * OUT_H);
+                ctx.lineTo(trackedBlobs[j].cx * OUT_W, trackedBlobs[j].cy * OUT_H);
+              }
             }
           }
           ctx.stroke();
