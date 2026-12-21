@@ -24,13 +24,18 @@ const fxCtx = fxCanvas.getContext('2d');
 
 // UI
 const statusText = document.getElementById('statusText');
+const recDot = document.getElementById('recDot');
+const recTimerEl = document.getElementById('recTimer');
 const fpsCounter = document.getElementById('fpsCounter');
 const blobCountEl = document.getElementById('blobCount');
 const errorMsg = document.getElementById('errorMsg');
+const playPauseBtn = document.getElementById('playPauseBtn');
 
 const modeBtns = document.querySelectorAll('.mode-btn');
 const threshInput = document.getElementById('thresh');
 const minAreaInput = document.getElementById('minArea');
+const threshLabel = document.getElementById('threshLabel');
+const areaLabel = document.getElementById('areaLabel');
 const threshVal = document.getElementById('threshVal');
 const areaVal = document.getElementById('areaVal');
 
@@ -40,14 +45,27 @@ const showMask = document.getElementById('showMask');
 const audioToggle = document.getElementById('audioToggle');
 const uiToggle = document.getElementById('uiToggle');
 
+const toggleLines = document.getElementById('toggleLines');
+const toggleMask = document.getElementById('toggleMask');
+
 const camBtn = document.getElementById('camBtn');
 const switchBtn = document.getElementById('switchBtn');
+const snapBtn = document.getElementById('snapBtn');
 const recBtn = document.getElementById('recBtn');
 const videoInput = document.getElementById('videoInput');
+
+// Configuración central por modo (etiquetas dinámicas + toggles aplicables)
+const MODE_CONFIG = {
+  blob: { p1: 'THRESH', p2: 'MIN AREA', usesBlobToggles: true },
+  glitch: { p1: 'FREQ', p2: 'SHIFT', usesBlobToggles: false },
+  diff: { p1: 'SENS', p2: 'DECAY', usesBlobToggles: false },
+  ascii: { p1: 'CUTOFF', p2: 'SCALE', usesBlobToggles: false }
+};
 
 let mode = 'blob';
 let facingMode = 'environment';
 let currentStream = null;
+let isFileSource = false;
 let animationId = null;
 
 // Tracking
@@ -65,10 +83,12 @@ let audioData = null;
 let audioStream = null;
 let audioLevel = 0;
 
-// Grabación
+// Grabación y cronómetro
 let mediaRecorder = null;
 let recordedChunks = [];
 let isRecording = false;
+let recStartTime = 0;
+let recTimerInterval = null;
 
 // FPS
 let lastTime = performance.now();
@@ -82,6 +102,39 @@ if ('serviceWorker' in navigator) {
   });
 }
 
+function applyModeConfig(nextMode) {
+  const cfg = MODE_CONFIG[nextMode];
+  threshLabel.textContent = cfg.p1;
+  areaLabel.textContent = cfg.p2;
+  toggleLines.classList.toggle('is-disabled', !cfg.usesBlobToggles);
+  toggleMask.classList.toggle('is-disabled', !cfg.usesBlobToggles);
+}
+
+function formatTime(ms) {
+  const totalSec = Math.floor(ms / 1000);
+  const mins = String(Math.floor(totalSec / 60)).padStart(2, '0');
+  const secs = String(totalSec % 60).padStart(2, '0');
+  return `${mins}:${secs}`;
+}
+
+function startRecTimer() {
+  recStartTime = performance.now();
+  recTimerEl.textContent = '00:00';
+  recTimerEl.hidden = false;
+  recDot.hidden = false;
+  clearInterval(recTimerInterval);
+  recTimerInterval = setInterval(() => {
+    recTimerEl.textContent = formatTime(performance.now() - recStartTime);
+  }, 250);
+}
+
+function stopRecTimer() {
+  clearInterval(recTimerInterval);
+  recTimerInterval = null;
+  recTimerEl.hidden = true;
+  recDot.hidden = true;
+}
+
 modeBtns.forEach(btn => {
   btn.addEventListener('click', () => {
     modeBtns.forEach(b => {
@@ -91,12 +144,15 @@ modeBtns.forEach(btn => {
     btn.classList.add('is-active');
     btn.setAttribute('aria-selected', 'true');
     mode = btn.dataset.mode;
+    applyModeConfig(mode);
     if (mode === 'diff') trailBuffer.fill(0);
   });
 });
 
 threshInput.oninput = () => threshVal.textContent = threshInput.value;
 minAreaInput.oninput = () => areaVal.textContent = minAreaInput.value;
+
+applyModeConfig(mode);
 
 function showError(msg) {
   errorMsg.textContent = msg;
@@ -182,6 +238,8 @@ function stopStream() {
 async function startCamera() {
   hideError();
   stopStream();
+  isFileSource = false;
+  playPauseBtn.hidden = true;
   trackedBlobs = [];
   prevLuma = null;
   trailBuffer.fill(0);
@@ -205,6 +263,7 @@ async function startCamera() {
     await video.play();
     statusText.textContent = 'LIVE';
     recBtn.disabled = false;
+    snapBtn.disabled = false;
     loop();
   } catch (err) {
     showError('Error de cámara: ' + err.message);
@@ -223,6 +282,7 @@ videoInput.addEventListener('change', (e) => {
   if (!file) return;
   hideError();
   stopStream();
+  isFileSource = true;
   trackedBlobs = [];
   prevLuma = null;
   trailBuffer.fill(0);
@@ -233,8 +293,31 @@ videoInput.addEventListener('change', (e) => {
     video.play();
     statusText.textContent = 'FILE';
     recBtn.disabled = false;
+    snapBtn.disabled = false;
+    playPauseBtn.textContent = 'PAUSE';
+    playPauseBtn.hidden = false;
     loop();
   };
+});
+
+playPauseBtn.addEventListener('click', () => {
+  if (!isFileSource) return;
+  if (video.paused) {
+    video.play();
+    playPauseBtn.textContent = 'PAUSE';
+  } else {
+    video.pause();
+    playPauseBtn.textContent = 'PLAY';
+  }
+});
+
+// Captura instantánea en PNG (1080x1920)
+snapBtn.addEventListener('click', () => {
+  if (video.readyState < 2) return;
+  const link = document.createElement('a');
+  link.download = `td-cam-${Date.now()}.png`;
+  link.href = canvas.toDataURL('image/png');
+  link.click();
 });
 
 // Grabación directa del canvas
@@ -263,11 +346,13 @@ recBtn.addEventListener('click', () => {
     recBtn.textContent = 'STOP';
     recBtn.classList.add('is-recording');
     statusText.textContent = 'REC';
+    startRecTimer();
   } else {
     mediaRecorder.stop();
     isRecording = false;
     recBtn.textContent = 'REC';
     recBtn.classList.remove('is-recording');
+    stopRecTimer();
     statusText.textContent = currentStream ? 'LIVE' : 'FILE';
   }
 });
@@ -429,6 +514,7 @@ function drawHudOverlay(lvl) {
 
 function drawUiOverlay(baseThresh, baseParam) {
   ctx.save();
+  const cfg = MODE_CONFIG[mode];
   const topH = 98;
   const botH = 290;
   const accent = '#c9c3b8';
@@ -446,16 +532,19 @@ function drawUiOverlay(baseThresh, baseParam) {
   ctx.fillText('TD CAM', 36, 60);
 
   if (isRecording) {
-    ctx.fillStyle = '#a83232';
+    const blinkOn = Math.floor(performance.now() / 500) % 2 === 0;
+    ctx.fillStyle = blinkOn ? '#a83232' : 'rgba(168, 50, 50, 0.25)';
     ctx.beginPath();
     ctx.arc(218, 49, 8, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#e28888';
+    ctx.font = '20px monospace';
+    ctx.fillText(`REC ${recTimerEl.textContent}`, 236, 56);
   } else {
     ctx.fillStyle = '#7a7a7a';
+    ctx.font = '20px monospace';
+    ctx.fillText(statusText.textContent, 212, 56);
   }
-  ctx.font = '20px monospace';
-  ctx.fillText(statusText.textContent, isRecording ? 236 : 212, 56);
 
   ctx.fillStyle = '#7a7a7a';
   ctx.textAlign = 'right';
@@ -512,9 +601,9 @@ function drawUiOverlay(baseThresh, baseParam) {
     ctx.font = '20px monospace';
     ctx.fillText(label, 36, ry);
     ctx.fillStyle = '#eaeaea';
-    ctx.fillText(String(value), 146, ry);
+    ctx.fillText(String(value), 160, ry);
 
-    const sx = 220;
+    const sx = 232;
     const sw = OUT_W - sx - 36;
     const norm = Math.max(0, Math.min(1, (value - min) / (max - min)));
     ctx.fillStyle = '#404040';
@@ -523,33 +612,35 @@ function drawUiOverlay(baseThresh, baseParam) {
     ctx.fillRect(sx + norm * sw - 10, ry - 18, 20, 24);
   };
 
-  drawSliderRow('THRESH', baseThresh, 15, 245, py + 132);
-  drawSliderRow('PARAM', baseParam, 2, 80, py + 188);
+  drawSliderRow(cfg.p1, baseThresh, 15, 245, py + 132);
+  drawSliderRow(cfg.p2, baseParam, 2, 80, py + 188);
 
   const tags = [
-    ['PLEXUS', showLines.checked],
-    ['HUD', showHud.checked],
-    ['MASK', showMask.checked],
-    ['AUDIO', audioToggle.checked]
+    ['PLEXUS', showLines.checked && cfg.usesBlobToggles, !cfg.usesBlobToggles],
+    ['HUD', showHud.checked, false],
+    ['MASK', showMask.checked && cfg.usesBlobToggles, !cfg.usesBlobToggles],
+    ['AUDIO', audioToggle.checked, false]
   ];
   const tagW = (OUT_W - 72 - gap * 3) / 4;
   const tagY = py + 220;
   ctx.font = '18px monospace';
   ctx.textAlign = 'center';
-  tags.forEach(([label, on], idx) => {
+  tags.forEach(([label, on, disabled], idx) => {
     const tx = 36 + idx * (tagW + gap);
+    ctx.globalAlpha = disabled ? 0.3 : 1;
     ctx.strokeStyle = on ? accent : '#262626';
     ctx.lineWidth = 1.5;
     ctx.strokeRect(tx, tagY, tagW, 40);
     ctx.fillStyle = on ? accent : '#555555';
     ctx.fillText(label, tx + tagW / 2, tagY + 26);
   });
+  ctx.globalAlpha = 1;
 
   ctx.restore();
 }
 
 function loop() {
-  if (video.readyState >= 2 && !video.paused && !video.ended) {
+  if (video.readyState >= 2) {
     const baseThresh = parseInt(threshInput.value, 10);
     const baseParam = parseInt(minAreaInput.value, 10);
     const lvl = audioToggle.checked ? updateAudioLevel() : 0;
