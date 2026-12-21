@@ -16,7 +16,11 @@
   <header class="top-bar">
     <div class="brand">
       <span class="brand-title">TD CAM</span>
-      <span class="brand-sub" id="statusText">STANDBY</span>
+      <span class="brand-status">
+        <span class="rec-dot" id="recDot" hidden></span>
+        <span class="brand-sub" id="statusText">STANDBY</span>
+        <span class="brand-timer" id="recTimer" hidden>00:00</span>
+      </span>
     </div>
     <div class="telemetry">
       <span id="fpsCounter">00 FPS</span>
@@ -34,6 +38,7 @@
         <span class="corner bl"></span>
         <span class="corner br"></span>
       </div>
+      <button id="playPauseBtn" class="play-pause-btn" type="button" hidden>PAUSE</button>
       <div id="errorMsg" class="error-banner" hidden></div>
     </div>
   </main>
@@ -48,26 +53,27 @@
 
     <div class="sliders">
       <div class="control-row">
-        <label for="thresh">THRESH <span id="threshVal">150</span></label>
+        <label for="thresh"><span id="threshLabel">THRESH</span> <span id="threshVal">150</span></label>
         <input type="range" id="thresh" min="15" max="245" value="150">
       </div>
       <div class="control-row">
-        <label for="minArea">PARAM <span id="areaVal">12</span></label>
+        <label for="minArea"><span id="areaLabel">MIN AREA</span> <span id="areaVal">12</span></label>
         <input type="range" id="minArea" min="2" max="80" value="12">
       </div>
     </div>
 
     <div class="toggles">
-      <label class="toggle"><input type="checkbox" id="showLines" checked><span>PLEXUS</span></label>
-      <label class="toggle"><input type="checkbox" id="showHud" checked><span>HUD</span></label>
-      <label class="toggle"><input type="checkbox" id="showMask"><span>MASK</span></label>
-      <label class="toggle"><input type="checkbox" id="audioToggle"><span>AUDIO</span></label>
-      <label class="toggle"><input type="checkbox" id="uiToggle" checked><span>UI</span></label>
+      <label class="toggle" id="toggleLines"><input type="checkbox" id="showLines" checked><span>PLEXUS</span></label>
+      <label class="toggle" id="toggleHud"><input type="checkbox" id="showHud" checked><span>HUD</span></label>
+      <label class="toggle" id="toggleMask"><input type="checkbox" id="showMask"><span>MASK</span></label>
+      <label class="toggle" id="toggleAudio"><input type="checkbox" id="audioToggle"><span>AUDIO</span></label>
+      <label class="toggle" id="toggleUi"><input type="checkbox" id="uiToggle" checked><span>UI</span></label>
     </div>
 
     <div class="actions">
-      <button id="camBtn" class="btn-primary">CAM ON</button>
+      <button id="camBtn" class="btn-primary">CAM</button>
       <button id="switchBtn" class="btn-secondary">FLIP</button>
+      <button id="snapBtn" class="btn-secondary" disabled>SNAP</button>
       <button id="recBtn" class="btn-record" disabled>REC</button>
       <label class="btn-secondary file-label" for="videoInput">FILE</label>
       <input type="file" id="videoInput" accept="video/*" hidden>
