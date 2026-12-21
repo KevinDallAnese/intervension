@@ -41,7 +41,7 @@
   <section class="panel" aria-label="Controles">
     <div class="mode-strip" role="tablist" aria-label="Efectos">
       <button class="mode-btn is-active" data-mode="blob" role="tab" aria-selected="true">BLOB</button>
-      <button class="mode-btn" data-mode="edge" role="tab" aria-selected="false">EDGE</button>
+      <button class="mode-btn" data-mode="feed" role="tab" aria-selected="false">FEED</button>
       <button class="mode-btn" data-mode="diff" role="tab" aria-selected="false">DIFF</button>
       <button class="mode-btn" data-mode="ascii" role="tab" aria-selected="false">ASCII</button>
     </div>
@@ -57,11 +57,10 @@
       </div>
     </div>
 
-    <div class="toggles">
+    <div class="toggles" style="grid-template-columns: repeat(3, 1fr);">
       <label class="toggle"><input type="checkbox" id="showLines" checked><span>PLEXUS</span></label>
       <label class="toggle"><input type="checkbox" id="showHud" checked><span>HUD</span></label>
       <label class="toggle"><input type="checkbox" id="showMask"><span>MASK</span></label>
-      <label class="toggle"><input type="checkbox" id="tintMode"><span>COLOR</span></label>
     </div>
 
     <div class="actions">
