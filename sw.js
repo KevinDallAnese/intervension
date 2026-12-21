@@ -23,12 +23,12 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
-// Network First: siempre intenta bajar la versión nueva y solo usa caché sin conexión.
+// Network First saltándose la caché HTTP del navegador
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, { cache: 'no-store' })
       .then((response) => {
         if (response && response.status === 200) {
           const clone = response.clone();
