@@ -233,7 +233,6 @@ body {
   color: var(--text);
 }
 
-/* Área táctil ampliada sin engrosar la línea visual */
 input[type="range"] {
   flex: 1;
   appearance: none;
@@ -275,21 +274,29 @@ input[type="range"]::-moz-range-thumb {
 
 .toggles {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 6px;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 5px;
 }
 
-.toggle {
+.toggle,
+.palette-btn {
   display: flex;
   align-items: center;
   justify-content: center;
   border: 1px solid var(--border);
   padding: 7px 2px;
-  font-size: 10px;
-  letter-spacing: 0.06em;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 9px;
+  letter-spacing: 0.05em;
   color: var(--muted);
+  background: transparent;
   cursor: pointer;
   transition: opacity 0.15s ease;
+}
+
+.palette-btn {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .toggle input {
