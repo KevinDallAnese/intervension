@@ -2,19 +2,25 @@ const video = document.getElementById('video');
 const canvas = document.getElementById('output');
 const ctx = canvas.getContext('2d', { willReadFrequently: true });
 
-// Canvas de salida vertical 9:16 para historias
+// Salida en Full HD vertical 9:16 para historias
 const OUT_W = 1080;
 const OUT_H = 1920;
 canvas.width = OUT_W;
 canvas.height = OUT_H;
 
-// Canvas oculto de baja resolución para procesamiento rápido
+// Canvas oculto de baja resolución solo para análisis (mantiene fluidez)
 const PROC_W = 144;
 const PROC_H = 256;
 const procCanvas = document.createElement('canvas');
 procCanvas.width = PROC_W;
 procCanvas.height = PROC_H;
 const procCtx = procCanvas.getContext('2d', { willReadFrequently: true });
+
+// Buffer para el modo FEED (Feedback a resolución completa por GPU)
+const feedCanvas = document.createElement('canvas');
+feedCanvas.width = OUT_W;
+feedCanvas.height = OUT_H;
+const feedCtx = feedCanvas.getContext('2d');
 
 // UI
 const statusText = document.getElementById('statusText');
@@ -31,7 +37,6 @@ const areaVal = document.getElementById('areaVal');
 const showLines = document.getElementById('showLines');
 const showHud = document.getElementById('showHud');
 const showMask = document.getElementById('showMask');
-const tintMode = document.getElementById('tintMode');
 
 const camBtn = document.getElementById('camBtn');
 const switchBtn = document.getElementById('switchBtn');
@@ -77,6 +82,10 @@ modeBtns.forEach(btn => {
     btn.setAttribute('aria-selected', 'true');
     mode = btn.dataset.mode;
     if (mode === 'diff') trailBuffer.fill(0);
+    if (mode === 'feed') {
+      feedCtx.fillStyle = '#000000';
+      feedCtx.fillRect(0, 0, OUT_W, OUT_H);
+    }
   });
 });
 
@@ -109,6 +118,8 @@ async function startCamera() {
   trackedBlobs = [];
   prevLuma = null;
   trailBuffer.fill(0);
+  feedCtx.fillStyle = '#000000';
+  feedCtx.fillRect(0, 0, OUT_W, OUT_H);
 
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     showError('Este entorno no permite cámara. Abrí la app desde HTTPS (GitHub Pages).');
@@ -150,6 +161,8 @@ videoInput.addEventListener('change', (e) => {
   trackedBlobs = [];
   prevLuma = null;
   trailBuffer.fill(0);
+  feedCtx.fillStyle = '#000000';
+  feedCtx.fillRect(0, 0, OUT_W, OUT_H);
 
   video.srcObject = null;
   video.src = URL.createObjectURL(file);
@@ -315,21 +328,22 @@ function updateTracking(detections) {
   }
 }
 
-function drawHudOverlay(accentColor) {
+function drawHudOverlay() {
   ctx.save();
-  ctx.strokeStyle = 'rgba(201, 195, 184, 0.28)';
-  ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+  ctx.lineWidth = 2;
 
   // Crosshair central
   const mx = OUT_W / 2;
   const my = OUT_H / 2;
   ctx.beginPath();
-  ctx.moveTo(mx - 22, my); ctx.lineTo(mx + 22, my);
-  ctx.moveTo(mx, my - 22); ctx.lineTo(mx, my + 22);
+  ctx.moveTo(mx - 30, my); ctx.lineTo(mx + 30, my);
+  ctx.moveTo(mx, my - 30); ctx.lineTo(mx, my + 30);
   ctx.stroke();
 
   // Grilla sutil
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+  ctx.lineWidth = 1;
   for (let x = OUT_W / 4; x < OUT_W; x += OUT_W / 4) {
     ctx.beginPath();
     ctx.moveTo(x, 0); ctx.lineTo(x, OUT_H);
@@ -342,13 +356,13 @@ function drawHudOverlay(accentColor) {
   }
 
   // Datos técnicos
-  ctx.fillStyle = accentColor;
-  ctx.font = '18px monospace';
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '26px monospace';
   const now = new Date();
   const timeStr = now.toTimeString().slice(0, 8);
-  ctx.fillText(`MODE // ${mode.toUpperCase()}`, 26, 48);
-  ctx.fillText(`${timeStr}`, OUT_W - 120, 48);
-  ctx.fillText(`TRK ${String(trackedBlobs.length).padStart(2, '0')}`, 26, OUT_H - 34);
+  ctx.fillText(`MODE // ${mode.toUpperCase()}`, 38, 68);
+  ctx.fillText(`${timeStr}`, OUT_W - 170, 68);
+  ctx.fillText(`TRK ${String(trackedBlobs.length).padStart(2, '0')}`, 38, OUT_H - 48);
   ctx.restore();
 }
 
@@ -356,123 +370,129 @@ function loop() {
   if (video.readyState >= 2 && !video.paused && !video.ended) {
     const threshold = parseInt(threshInput.value, 10);
     const param = parseInt(minAreaInput.value, 10);
-    const accent = tintMode.checked ? '#c9c3b8' : '#ffffff';
 
-    drawCover(procCtx, PROC_W, PROC_H);
-    const imgData = procCtx.getImageData(0, 0, PROC_W, PROC_H);
-    const luma = getLumaArray(imgData);
+    if (mode === 'feed') {
+      // Feedback puro en GPU a 1080x1920 sin leer píxeles
+      // THRESH controla el fade (más alto = estela más larga)
+      const fadeAlpha = Math.max(0.03, 0.35 - (threshold / 245) * 0.31);
+      // PARAM controla el zoom del túnel
+      const zoom = 1 + (param / 80) * 0.06;
 
-    if (mode === 'blob') {
-      const { blobs, mask } = findBlobs(luma, threshold, param);
-      updateTracking(blobs);
+      ctx.save();
+      ctx.fillStyle = `rgba(0, 0, 0, ${fadeAlpha})`;
+      ctx.fillRect(0, 0, OUT_W, OUT_H);
 
-      if (showMask.checked) {
+      ctx.globalAlpha = 0.88;
+      ctx.translate(OUT_W / 2, OUT_H / 2);
+      ctx.scale(zoom, zoom);
+      ctx.drawImage(feedCanvas, -OUT_W / 2, -OUT_H / 2, OUT_W, OUT_H);
+      ctx.restore();
+
+      ctx.save();
+      ctx.globalAlpha = 0.52;
+      drawCover(ctx, OUT_W, OUT_H);
+      ctx.restore();
+
+      // Guardar el frame actual en el buffer para la próxima vuelta
+      feedCtx.drawImage(canvas, 0, 0, OUT_W, OUT_H);
+      blobCountEl.textContent = 'FEED TOP';
+    } else {
+      drawCover(procCtx, PROC_W, PROC_H);
+      const imgData = procCtx.getImageData(0, 0, PROC_W, PROC_H);
+      const luma = getLumaArray(imgData);
+
+      if (mode === 'blob') {
+        const { blobs, mask } = findBlobs(luma, threshold, param);
+        updateTracking(blobs);
+
+        if (showMask.checked) {
+          const out = procCtx.createImageData(PROC_W, PROC_H);
+          for (let i = 0; i < mask.length; i++) {
+            const v = mask[i] ? 255 : 0;
+            out.data[i * 4] = v;
+            out.data[i * 4 + 1] = v;
+            out.data[i * 4 + 2] = v;
+            out.data[i * 4 + 3] = 255;
+          }
+          procCtx.putImageData(out, 0, 0);
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(procCanvas, 0, 0, OUT_W, OUT_H);
+        } else {
+          drawCover(ctx, OUT_W, OUT_H);
+        }
+
+        if (showLines.checked && trackedBlobs.length > 1) {
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          for (let i = 0; i < trackedBlobs.length; i++) {
+            for (let j = i + 1; j < trackedBlobs.length; j++) {
+              ctx.moveTo(trackedBlobs[i].cx * OUT_W, trackedBlobs[i].cy * OUT_H);
+              ctx.lineTo(trackedBlobs[j].cx * OUT_W, trackedBlobs[j].cy * OUT_H);
+            }
+          }
+          ctx.stroke();
+        }
+
+        ctx.font = '26px monospace';
+        for (const b of trackedBlobs) {
+          const bx = b.x * OUT_W;
+          const by = b.y * OUT_H;
+          const bw = b.w * OUT_W;
+          const bh = b.h * OUT_H;
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2.5;
+          ctx.strokeRect(bx, by, bw, bh);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(`ID ${b.id}`, bx, by - 10);
+        }
+        blobCountEl.textContent = `${String(trackedBlobs.length).padStart(2, '0')} BLOBS`;
+      } else if (mode === 'diff') {
         const out = procCtx.createImageData(PROC_W, PROC_H);
-        for (let i = 0; i < mask.length; i++) {
-          const v = mask[i] ? 255 : 0;
+        const decay = 0.75 + Math.min(0.22, param / 350);
+        const sens = Math.max(8, threshold * 0.25);
+
+        for (let i = 0; i < luma.length; i++) {
+          const diff = prevLuma ? Math.abs(luma[i] - prevLuma[i]) : 0;
+          const val = diff > sens ? 255 : 0;
+          trailBuffer[i] = Math.max(val, trailBuffer[i] * decay);
+          const v = trailBuffer[i];
           out.data[i * 4] = v;
           out.data[i * 4 + 1] = v;
           out.data[i * 4 + 2] = v;
           out.data[i * 4 + 3] = 255;
         }
+        prevLuma = luma;
         procCtx.putImageData(out, 0, 0);
         ctx.imageSmoothingEnabled = false;
         ctx.drawImage(procCanvas, 0, 0, OUT_W, OUT_H);
-      } else {
-        drawCover(ctx, OUT_W, OUT_H);
-      }
+        blobCountEl.textContent = 'DIFF TOP';
+      } else if (mode === 'ascii') {
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, OUT_W, OUT_H);
+        const chars = ' .:-=+*#%@';
+        const step = Math.max(6, Math.min(20, Math.round(param / 4) + 5));
+        const cellW = OUT_W / (PROC_W / (step / 2));
+        const cellH = cellW * 1.15;
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `${Math.round(cellH)}px monospace`;
 
-      if (showLines.checked && trackedBlobs.length > 1) {
-        ctx.strokeStyle = 'rgba(201, 195, 184, 0.55)';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        for (let i = 0; i < trackedBlobs.length; i++) {
-          for (let j = i + 1; j < trackedBlobs.length; j++) {
-            ctx.moveTo(trackedBlobs[i].cx * OUT_W, trackedBlobs[i].cy * OUT_H);
-            ctx.lineTo(trackedBlobs[j].cx * OUT_W, trackedBlobs[j].cy * OUT_H);
+        for (let y = 0; y < OUT_H; y += cellH) {
+          for (let x = 0; x < OUT_W; x += cellW) {
+            const px = Math.min(PROC_W - 1, Math.floor((x / OUT_W) * PROC_W));
+            const py = Math.min(PROC_H - 1, Math.floor((y / OUT_H) * PROC_H));
+            const l = luma[py * PROC_W + px];
+            if (l > threshold * 0.25) {
+              const ci = Math.min(chars.length - 1, Math.floor((l / 255) * chars.length));
+              ctx.fillText(chars[ci], x, y);
+            }
           }
         }
-        ctx.stroke();
+        blobCountEl.textContent = 'ASCII MAT';
       }
-
-      ctx.font = '18px monospace';
-      for (const b of trackedBlobs) {
-        const bx = b.x * OUT_W;
-        const by = b.y * OUT_H;
-        const bw = b.w * OUT_W;
-        const bh = b.h * OUT_H;
-        ctx.strokeStyle = accent;
-        ctx.lineWidth = 2;
-        ctx.strokeRect(bx, by, bw, bh);
-        ctx.fillStyle = accent;
-        ctx.fillText(`ID ${b.id}`, bx, by - 8);
-      }
-      blobCountEl.textContent = `${String(trackedBlobs.length).padStart(2, '0')} BLOBS`;
-    } else if (mode === 'edge') {
-      const out = procCtx.createImageData(PROC_W, PROC_H);
-      const t = threshold * 0.6;
-      for (let y = 1; y < PROC_H - 1; y++) {
-        for (let x = 1; x < PROC_W - 1; x++) {
-          const i = y * PROC_W + x;
-          const gx = -luma[i - PROC_W - 1] + luma[i - PROC_W + 1] - 2 * luma[i - 1] + 2 * luma[i + 1] - luma[i + PROC_W - 1] + luma[i + PROC_W + 1];
-          const gy = -luma[i - PROC_W - 1] - 2 * luma[i - PROC_W] - luma[i - PROC_W + 1] + luma[i + PROC_W - 1] + 2 * luma[i + PROC_W] + luma[i + PROC_W + 1];
-          const mag = Math.hypot(gx, gy);
-          const v = mag > t ? Math.min(255, mag) : 0;
-          out.data[i * 4] = tintMode.checked ? v * 0.79 : v;
-          out.data[i * 4 + 1] = tintMode.checked ? v * 0.76 : v;
-          out.data[i * 4 + 2] = tintMode.checked ? v * 0.72 : v;
-          out.data[i * 4 + 3] = 255;
-        }
-      }
-      procCtx.putImageData(out, 0, 0);
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(procCanvas, 0, 0, OUT_W, OUT_H);
-      blobCountEl.textContent = 'EDGE TOP';
-    } else if (mode === 'diff') {
-      const out = procCtx.createImageData(PROC_W, PROC_H);
-      const decay = 0.75 + Math.min(0.22, param / 350);
-      const sens = Math.max(8, threshold * 0.25);
-
-      for (let i = 0; i < luma.length; i++) {
-        const diff = prevLuma ? Math.abs(luma[i] - prevLuma[i]) : 0;
-        const val = diff > sens ? 255 : 0;
-        trailBuffer[i] = Math.max(val, trailBuffer[i] * decay);
-        const v = trailBuffer[i];
-        out.data[i * 4] = tintMode.checked ? v * 0.79 : v;
-        out.data[i * 4 + 1] = tintMode.checked ? v * 0.76 : v;
-        out.data[i * 4 + 2] = tintMode.checked ? v * 0.72 : v;
-        out.data[i * 4 + 3] = 255;
-      }
-      prevLuma = luma;
-      procCtx.putImageData(out, 0, 0);
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(procCanvas, 0, 0, OUT_W, OUT_H);
-      blobCountEl.textContent = 'FEEDBACK';
-    } else if (mode === 'ascii') {
-      ctx.fillStyle = '#000000';
-      ctx.fillRect(0, 0, OUT_W, OUT_H);
-      const chars = ' .:-=+*#%@';
-      const step = Math.max(6, Math.min(20, Math.round(param / 4) + 5));
-      const cellW = OUT_W / (PROC_W / (step / 2));
-      const cellH = cellW * 1.15;
-      ctx.fillStyle = accent;
-      ctx.font = `${Math.round(cellH)}px monospace`;
-
-      for (let y = 0; y < OUT_H; y += cellH) {
-        for (let x = 0; x < OUT_W; x += cellW) {
-          const px = Math.min(PROC_W - 1, Math.floor((x / OUT_W) * PROC_W));
-          const py = Math.min(PROC_H - 1, Math.floor((y / OUT_H) * PROC_H));
-          const l = luma[py * PROC_W + px];
-          if (l > threshold * 0.25) {
-            const ci = Math.min(chars.length - 1, Math.floor((l / 255) * chars.length));
-            ctx.fillText(chars[ci], x, y);
-          }
-        }
-      }
-      blobCountEl.textContent = 'ASCII MAT';
     }
 
-    if (showHud.checked) drawHudOverlay(accent);
+    if (showHud.checked) drawHudOverlay();
 
     // FPS
     frames++;
