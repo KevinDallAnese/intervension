@@ -1,6 +1,6 @@
 {
-  "name": "TD CAM — Visual Lab",
-  "short_name": "TD CAM",
+  "name": "D.D Filter — Visual Lab",
+  "short_name": "D.D Filter",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#000000",
