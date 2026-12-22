@@ -29,7 +29,6 @@ fxCanvas.height = OUT_H;
 const fxCtx = fxCanvas.getContext('2d');
 
 // Textura pre-renderizada de cianotipia (azul prusia + viñeta + grano analógico)
-// Más saturada y profunda para no necesitar ctx.filter='grayscale()' en cada frame
 const CYAN_TEX_SIZE = 256;
 const cyanTexCanvas = document.createElement('canvas');
 cyanTexCanvas.width = CYAN_TEX_SIZE;
@@ -71,6 +70,9 @@ const floatingRecBtn = document.getElementById('floatingRecBtn');
 const modeBtns = document.querySelectorAll('.mode-btn');
 const slidersWrap = document.getElementById('slidersWrap');
 const blobSubToggles = document.getElementById('blobSubToggles');
+const modeHintBar = document.getElementById('modeHintBar');
+const modeHintText = document.getElementById('modeHintText');
+const resetSlidersBtn = document.getElementById('resetSlidersBtn');
 const threshInput = document.getElementById('thresh');
 const minAreaInput = document.getElementById('minArea');
 const threshLabel = document.getElementById('threshLabel');
@@ -94,13 +96,13 @@ const snapBtn = document.getElementById('snapBtn');
 const recBtn = document.getElementById('recBtn');
 const videoInput = document.getElementById('videoInput');
 
-// Configuración central por modo
+// Configuración central por modo (incluye hint y defaults para RESET)
 const MODE_CONFIG = {
-  clean: { p1: 'THRESH', p2: 'MIN AREA', usesBlobToggles: false },
-  blob: { p1: 'THRESH', p2: 'MIN AREA', usesBlobToggles: true },
-  glitch: { p1: 'FREQ', p2: 'SHIFT', usesBlobToggles: false },
-  diff: { p1: 'SENS', p2: 'DECAY', usesBlobToggles: false },
-  ascii: { p1: 'CUTOFF', p2: 'SCALE', usesBlobToggles: false }
+  clean: { p1: 'THRESH', p2: 'MIN AREA', usesBlobToggles: false, hint: 'CLEAN · CÁMARA SIN FILTRO', d1: 150, d2: 12 },
+  blob: { p1: 'THRESH', p2: 'MIN AREA', usesBlobToggles: true, hint: '', d1: 150, d2: 12 },
+  glitch: { p1: 'FREQ', p2: 'SHIFT', usesBlobToggles: false, hint: 'GLITCH · CORTE Y DESFASE', d1: 120, d2: 18 },
+  diff: { p1: 'SENS', p2: 'DECAY', usesBlobToggles: false, hint: 'DIFF · ESTELA DE MOVIMIENTO', d1: 98, d2: 24 },
+  ascii: { p1: 'CUTOFF', p2: 'SCALE', usesBlobToggles: false, hint: 'ASCII · MATRIZ DE TEXTO', d1: 45, d2: 10 }
 };
 
 // Paletas de color
@@ -238,6 +240,24 @@ let currentFps = 0;
 
 camBtn.classList.add('is-standby');
 
+function updateSliderFill(el) {
+  const min = parseFloat(el.min);
+  const max = parseFloat(el.max);
+  const val = parseFloat(el.value);
+  const pct = ((val - min) / (max - min)) * 100;
+  el.style.setProperty('--pct', `${pct}%`);
+}
+
+function drawRoundedRect(targetCtx, x, y, w, h, r) {
+  if (typeof targetCtx.roundRect === 'function') {
+    targetCtx.beginPath();
+    targetCtx.roundRect(x, y, w, h, r);
+  } else {
+    targetCtx.beginPath();
+    targetCtx.rect(x, y, w, h);
+  }
+}
+
 // Service Worker
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
@@ -258,9 +278,24 @@ function applyModeConfig(nextMode) {
   const cfg = MODE_CONFIG[nextMode || 'clean'];
   threshLabel.textContent = cfg.p1;
   areaLabel.textContent = cfg.p2;
-  blobSubToggles.classList.toggle('is-hidden', !cfg.usesBlobToggles);
+  blobSubToggles.hidden = !cfg.usesBlobToggles;
+  modeHintBar.hidden = cfg.usesBlobToggles;
+  if (!cfg.usesBlobToggles) {
+    modeHintText.textContent = cfg.hint;
+    resetSlidersBtn.hidden = nextMode === null;
+  }
   slidersWrap.classList.toggle('is-inactive', nextMode === null);
 }
+
+resetSlidersBtn.addEventListener('click', () => {
+  const cfg = MODE_CONFIG[mode || 'clean'];
+  threshInput.value = cfg.d1;
+  minAreaInput.value = cfg.d2;
+  threshVal.textContent = cfg.d1;
+  areaVal.textContent = cfg.d2;
+  updateSliderFill(threshInput);
+  updateSliderFill(minAreaInput);
+});
 
 paletteBtn.addEventListener('click', () => {
   paletteIdx = (paletteIdx + 1) % PALETTE_KEYS.length;
@@ -321,9 +356,17 @@ modeBtns.forEach(btn => {
   });
 });
 
-threshInput.oninput = () => threshVal.textContent = threshInput.value;
-minAreaInput.oninput = () => areaVal.textContent = minAreaInput.value;
+threshInput.oninput = () => {
+  threshVal.textContent = threshInput.value;
+  updateSliderFill(threshInput);
+};
+minAreaInput.oninput = () => {
+  areaVal.textContent = minAreaInput.value;
+  updateSliderFill(minAreaInput);
+};
 
+updateSliderFill(threshInput);
+updateSliderFill(minAreaInput);
 applyModeConfig(mode);
 
 function showError(msg) {
@@ -608,7 +651,6 @@ function toggleRecording() {
 recBtn.addEventListener('click', toggleRecording);
 floatingRecBtn.addEventListener('click', toggleRecording);
 
-// Sin ctx.filter para evitar el cuello de botella en GPU móvil
 function drawCover(targetCtx, targetW, targetH) {
   const vw = video.videoWidth;
   const vh = video.videoHeight;
@@ -841,7 +883,6 @@ function drawUiOverlay(targetCtx, baseThresh, baseParam, pal) {
     targetCtx.fillStyle = '#f08a8a';
     targetCtx.font = '20px monospace';
     targetCtx.fillText(`REC ${recTimerEl.textContent}`, 304, 56);
-    // Puntito de paleta también visible durante REC
     targetCtx.fillStyle = accent;
     targetCtx.beginPath();
     targetCtx.arc(432, 49, 6, 0, Math.PI * 2);
@@ -899,11 +940,12 @@ function drawUiOverlay(targetCtx, baseThresh, baseParam, pal) {
   modes.forEach((m, idx) => {
     const bx = 36 + idx * (btnW + gap);
     const active = m === mode;
+    drawRoundedRect(targetCtx, bx, btnY, btnW, btnH, 12);
     targetCtx.fillStyle = active ? accent : 'transparent';
-    targetCtx.fillRect(bx, btnY, btnW, btnH);
-    targetCtx.strokeStyle = active ? accent : '#262626';
+    targetCtx.fill();
+    targetCtx.strokeStyle = active ? accent : '#2a2a2a';
     targetCtx.lineWidth = 2;
-    targetCtx.strokeRect(bx, btnY, btnW, btnH);
+    targetCtx.stroke();
     targetCtx.fillStyle = active ? '#000000' : '#7a7a7a';
     targetCtx.fillText(m.toUpperCase(), bx + btnW / 2, btnY + btnH / 2 + 1);
   });
@@ -920,10 +962,15 @@ function drawUiOverlay(targetCtx, baseThresh, baseParam, pal) {
     const sx = 232;
     const sw = OUT_W - sx - 36;
     const norm = Math.max(0, Math.min(1, (value - min) / (max - min)));
-    targetCtx.fillStyle = '#404040';
-    targetCtx.fillRect(sx, ry - 8, sw, 4);
+    targetCtx.fillStyle = '#2f2f2f';
+    drawRoundedRect(targetCtx, sx, ry - 9, sw, 6, 3);
+    targetCtx.fill();
     targetCtx.fillStyle = accent;
-    targetCtx.fillRect(sx + norm * sw - 10, ry - 18, 20, 24);
+    drawRoundedRect(targetCtx, sx, ry - 9, Math.max(6, norm * sw), 6, 3);
+    targetCtx.fill();
+    targetCtx.beginPath();
+    targetCtx.arc(sx + norm * sw, ry - 6, 12, 0, Math.PI * 2);
+    targetCtx.fill();
   };
 
   targetCtx.globalAlpha = mode ? 1 : 0.28;
@@ -948,9 +995,10 @@ function drawUiOverlay(targetCtx, baseThresh, baseParam, pal) {
   targetCtx.textAlign = 'center';
   tags.forEach(([label, on], idx) => {
     const tx = 36 + idx * (tagW + gap);
+    drawRoundedRect(targetCtx, tx, tagY, tagW, 44, 22);
     targetCtx.strokeStyle = on ? accent : '#343434';
     targetCtx.lineWidth = 2;
-    targetCtx.strokeRect(tx, tagY, tagW, 44);
+    targetCtx.stroke();
     targetCtx.fillStyle = on ? accent : '#6e6e6e';
     targetCtx.fillText(label, tx + tagW / 2, tagY + 29);
   });
@@ -1087,11 +1135,12 @@ function loop() {
         const label = `ID ${bl.id}`;
         ctx.font = '24px monospace';
         const tw = ctx.measureText(label).width;
-        // Fondo oscuro semitransparente para legibilidad
+        // Evita que el ID quede cortado detrás de la barra superior
+        const labelTop = Math.max(106, by - 32 + jy);
         ctx.fillStyle = 'rgba(0, 0, 0, 0.68)';
-        ctx.fillRect(bx + jx - 2, by - 32 + jy, tw + 10, 28);
+        ctx.fillRect(bx + jx - 2, labelTop, tw + 10, 28);
         ctx.fillStyle = pal.fg;
-        ctx.fillText(label, bx + jx + 3, by - 10 + jy);
+        ctx.fillText(label, bx + jx + 3, labelTop + 22);
 
         if (showCoords) {
           ctx.font = '18px monospace';
@@ -1105,7 +1154,6 @@ function loop() {
         const imgData = procCtx.getImageData(0, 0, PROC_W, PROC_H);
         const luma = getLumaArray(imgData);
         const outData = diffImgData.data;
-        // Decay más contenido y curva suave en paneos rápidos para evitar fogonazos blancos
         const decay = Math.min(0.92, 0.72 + (baseParam / 420) + (b.low * 0.1));
         const sens = Math.max(8, (baseThresh * 0.25) - (b.low * 16));
 
