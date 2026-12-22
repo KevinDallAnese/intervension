@@ -55,8 +55,9 @@ body {
   font-family: 'Cinzel', Georgia, serif;
   font-size: 14px;
   font-weight: 600;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.14em;
   color: var(--accent);
+  white-space: nowrap;
 }
 
 .brand-status {
@@ -85,7 +86,7 @@ body {
 .brand-sub,
 .brand-timer {
   font-size: 10px;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.1em;
   color: var(--muted);
 }
 
@@ -100,13 +101,13 @@ body {
 .top-right {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-shrink: 0;
 }
 
 .telemetry {
   font-size: 10px;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   color: var(--muted);
   display: flex;
   gap: 5px;
@@ -167,6 +168,51 @@ body {
 .corner.tr { top: 10px; right: 10px; border-width: 1px 1px 0 0; }
 .corner.bl { bottom: 10px; left: 10px; border-width: 0 0 1px 1px; }
 .corner.br { bottom: 10px; right: 10px; border-width: 0 1px 1px 0; }
+
+/* Botón flotante de REC / STOP en modo HIDE */
+.floating-rec-btn {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  border: 2px solid rgba(232, 230, 225, 0.85);
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.floating-rec-btn[hidden] {
+  display: none;
+}
+
+.floating-rec-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.floating-rec-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--rec);
+  transition: border-radius 0.15s ease, width 0.15s ease, height 0.15s ease;
+}
+
+.floating-rec-btn.is-recording {
+  border-color: var(--rec);
+}
+
+.floating-rec-btn.is-recording .floating-rec-icon {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+}
 
 .play-pause-btn {
   position: absolute;
@@ -245,7 +291,7 @@ body {
   color: #000000;
 }
 
-/* Sliders (mantenemos tu diseño cómodo para el pulgar) */
+/* Sliders */
 .sliders {
   display: flex;
   flex-direction: column;
@@ -311,19 +357,22 @@ input[type="range"]::-moz-range-thumb {
   border-radius: 50%;
 }
 
-/* Toggles estilo chip minimalista */
+/* Toggles flexibles para que al ocultar algunos no queden huecos */
 .toggles {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 5px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
 }
 
 .toggle,
 .palette-btn {
+  flex: 1 1 60px;
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 28px;
+  height: 30px;
+  padding: 0 8px;
   border: 1px solid var(--border);
   border-radius: 999px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -332,7 +381,7 @@ input[type="range"]::-moz-range-thumb {
   color: var(--muted);
   background: transparent;
   cursor: pointer;
-  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease, opacity 0.15s ease;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
 }
 
 .palette-btn {
@@ -340,14 +389,29 @@ input[type="range"]::-moz-range-thumb {
   color: var(--accent);
 }
 
-.palette-btn.is-active {
+.icon-round-btn {
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid var(--border-hi);
+  background: transparent;
+  color: var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.icon-round-btn.is-active {
   background: var(--accent);
   border-color: var(--accent);
   color: #000000;
 }
 
-.palette-btn:disabled {
-  opacity: 0.28;
+.icon-round-btn:disabled {
+  opacity: 0.25;
   border-color: var(--border);
   color: var(--muted);
   cursor: not-allowed;
@@ -363,9 +427,8 @@ input[type="range"]::-moz-range-thumb {
   background: rgba(201, 195, 184, 0.09);
 }
 
-.toggle.is-disabled {
-  opacity: 0.28;
-  pointer-events: none;
+.toggle.is-hidden {
+  display: none;
 }
 
 /* Botones de acción jerarquizados */
