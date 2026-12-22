@@ -1,4 +1,4 @@
-const CACHE_NAME = 'td-cam-auto';
+const CACHE_NAME = 'dd-filter-v2';
 const ASSETS = [
   './',
   './index.html',
