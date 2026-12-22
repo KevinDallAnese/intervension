@@ -28,8 +28,7 @@ fxCanvas.width = OUT_W;
 fxCanvas.height = OUT_H;
 const fxCtx = fxCanvas.getContext('2d');
 
-// Pre-render de cianotipia (azul prusia + viñeta + grano analógico en UNA sola textura de 256x256)
-// Evita hacer 3 blend modes pesados por frame en el celular
+// Textura pre-renderizada de cianotipia (azul prusia + viñeta + grano analógico)
 const CYAN_TEX_SIZE = 256;
 const cyanTexCanvas = document.createElement('canvas');
 cyanTexCanvas.width = CYAN_TEX_SIZE;
@@ -45,7 +44,6 @@ const cyanTexCtx = cyanTexCanvas.getContext('2d');
   cyanTexCtx.fillStyle = grad;
   cyanTexCtx.fillRect(0, 0, CYAN_TEX_SIZE, CYAN_TEX_SIZE);
 
-  // Grano analógico cocinado dentro de la misma textura
   const img = cyanTexCtx.getImageData(0, 0, CYAN_TEX_SIZE, CYAN_TEX_SIZE);
   const d = img.data;
   for (let i = 0; i < d.length; i += 4) {
@@ -84,9 +82,10 @@ const showHud = document.getElementById('showHud');
 const showMask = document.getElementById('showMask');
 const audioToggle = document.getElementById('audioToggle');
 const uiToggle = document.getElementById('uiToggle');
-const mirrorToggle = document.getElementById('mirrorToggle');
 const torchBtn = document.getElementById('torchBtn');
 const paletteBtn = document.getElementById('paletteBtn');
+const paletteDot = document.getElementById('paletteDot');
+const paletteName = document.getElementById('paletteName');
 
 const camBtn = document.getElementById('camBtn');
 const switchBtn = document.getElementById('switchBtn');
@@ -153,7 +152,7 @@ const PALETTES = {
   },
   cyan: {
     name: 'CYAN',
-    fg: '#d8f1ff',
+    fg: '#5bb5ff',
     line: 'rgba(166, 216, 255, 0.68)',
     hud: 'rgba(130, 195, 255, 0.45)',
     grid: 'rgba(130, 195, 255, 0.12)',
@@ -170,7 +169,7 @@ const PALETTES = {
   }
 };
 
-// LUT precalculada de 256 colores para DIFF (evita allocaciones en el loop)
+// LUT precalculada de 256 colores para DIFF
 const paletteLutR = new Uint8Array(256);
 const paletteLutG = new Uint8Array(256);
 const paletteLutB = new Uint8Array(256);
@@ -190,6 +189,7 @@ function rebuildPaletteLut(pal) {
 let paletteIdx = 0;
 let paletteKey = PALETTE_KEYS[paletteIdx];
 rebuildPaletteLut(PALETTES[paletteKey]);
+paletteDot.style.background = PALETTES[paletteKey].fg;
 
 let mode = 'blob';
 let facingMode = 'environment';
@@ -235,6 +235,9 @@ let lastTime = performance.now();
 let frames = 0;
 let currentFps = 0;
 
+// CAM se destaca solo cuando no hay fuente activa
+camBtn.classList.add('is-standby');
+
 // Service Worker
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
@@ -263,7 +266,8 @@ paletteBtn.addEventListener('click', () => {
   paletteIdx = (paletteIdx + 1) % PALETTE_KEYS.length;
   paletteKey = PALETTE_KEYS[paletteIdx];
   const pal = PALETTES[paletteKey];
-  paletteBtn.textContent = pal.name;
+  paletteName.textContent = pal.name;
+  paletteDot.style.background = pal.fg;
   rebuildPaletteLut(pal);
 });
 
@@ -470,8 +474,8 @@ async function startCamera() {
     video.srcObject = stream;
     await video.play();
     checkTorchSupport(stream);
-    mirrorToggle.checked = facingMode === 'user';
     statusText.textContent = 'LIVE';
+    camBtn.classList.remove('is-standby');
     recBtn.disabled = false;
     floatingRecBtn.disabled = false;
     snapBtn.disabled = false;
@@ -502,8 +506,8 @@ videoInput.addEventListener('change', (e) => {
   video.src = URL.createObjectURL(file);
   video.onloadedmetadata = () => {
     video.play();
-    mirrorToggle.checked = false;
     statusText.textContent = 'FILE';
+    camBtn.classList.remove('is-standby');
     recBtn.disabled = false;
     floatingRecBtn.disabled = false;
     snapBtn.disabled = false;
@@ -624,7 +628,8 @@ function drawCover(targetCtx, targetW, targetH, useGrayscale = false) {
   if (useGrayscale) {
     targetCtx.filter = 'grayscale(1) contrast(1.22)';
   }
-  if (mirrorToggle.checked) {
+  // Espejo automático solo cuando se usa la cámara frontal
+  if (!isFileSource && facingMode === 'user') {
     targetCtx.translate(targetW, 0);
     targetCtx.scale(-1, 1);
   }
@@ -632,7 +637,6 @@ function drawCover(targetCtx, targetW, targetH, useGrayscale = false) {
   targetCtx.restore();
 }
 
-// Grade de cianotipia en UNA sola pasada con textura pre-cocinada (azul + viñeta + ruido)
 function applyCyanotypeGrade(targetCtx) {
   targetCtx.save();
   targetCtx.globalCompositeOperation = 'multiply';
@@ -1076,7 +1080,6 @@ function loop() {
       }
       blobCountEl.textContent = `${String(trackedBlobs.length).padStart(2, '0')} BLOBS`;
     } else if (mode === 'diff') {
-      // DIFF optimizado con LUT (0 allocaciones por píxel) y análisis 1 cada 3 frames
       if (shouldAnalyze || !prevLuma) {
         drawCover(procCtx, PROC_W, PROC_H);
         const imgData = procCtx.getImageData(0, 0, PROC_W, PROC_H);
@@ -1134,7 +1137,6 @@ function loop() {
 
     if (showHud.checked) drawHudOverlay(ctx, b, pal);
 
-    // Solo al grabar se copia al recCanvas y se quema la UI en el archivo final
     if (isRecording) {
       recCtx.drawImage(canvas, 0, 0, OUT_W, OUT_H);
       if (uiToggle.checked) {
