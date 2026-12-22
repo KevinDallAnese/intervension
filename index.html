@@ -26,7 +26,7 @@
       <div class="telemetry">
         <span id="fpsCounter">00 FPS</span>
         <span class="sep">|</span>
-        <span id="blobCount">00 BLOBS</span>
+        <span id="blobCount">CLEAN</span>
       </div>
       <button id="collapseBtn" class="collapse-btn" type="button" aria-expanded="true">HIDE</button>
     </div>
@@ -60,7 +60,7 @@
       <button class="mode-btn" data-mode="ascii" role="tab" aria-selected="false">ASCII</button>
     </div>
 
-    <div class="sliders">
+    <div class="sliders" id="slidersWrap">
       <div class="control-row">
         <label for="thresh"><span id="threshLabel">THRESH</span> <span id="threshVal">150</span></label>
         <input type="range" id="thresh" min="15" max="245" value="150">
@@ -71,10 +71,15 @@
       </div>
     </div>
 
-    <div class="toggles">
+    <!-- Fila fija superior: opciones exclusivas de BLOB (no hace saltar el layout) -->
+    <div class="sub-toggles" id="blobSubToggles">
       <label class="toggle" id="toggleLines"><input type="checkbox" id="showLines" checked><span>PLEXUS</span></label>
-      <label class="toggle" id="toggleHud"><input type="checkbox" id="showHud" checked><span>HUD</span></label>
       <label class="toggle" id="toggleMask"><input type="checkbox" id="showMask"><span>MASK</span></label>
+    </div>
+
+    <!-- Fila fija global: nunca se mueve de lugar ni cambia de tamaño -->
+    <div class="toggles">
+      <label class="toggle" id="toggleHud"><input type="checkbox" id="showHud" checked><span>HUD</span></label>
       <label class="toggle" id="toggleAudio"><input type="checkbox" id="audioToggle"><span>AUDIO</span></label>
       <label class="toggle" id="toggleUi"><input type="checkbox" id="uiToggle" checked><span>UI</span></label>
       <label class="toggle" id="toggleMirror"><input type="checkbox" id="mirrorToggle"><span>MIRR</span></label>
