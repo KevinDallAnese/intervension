@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <meta name="theme-color" content="#000000">
-  <title>TD CAM — Visual Lab</title>
+  <title>D.D Filter — Visual Lab</title>
   <link rel="manifest" href="./manifest.json">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15,7 +15,7 @@
 
   <header class="top-bar">
     <div class="brand">
-      <span class="brand-title">TD CAM</span>
+      <span class="brand-title">D.D FILTER</span>
       <span class="brand-status">
         <span class="rec-dot" id="recDot" hidden></span>
         <span class="brand-sub" id="statusText">STANDBY</span>
@@ -41,6 +41,12 @@
         <span class="corner bl"></span>
         <span class="corner br"></span>
       </div>
+
+      <!-- Botón flotante de REC / STOP que aparece solo en modo HIDE -->
+      <button id="floatingRecBtn" class="floating-rec-btn" type="button" aria-label="Grabar o detener" hidden>
+        <span class="floating-rec-icon"></span>
+      </button>
+
       <button id="playPauseBtn" class="play-pause-btn" type="button" hidden>PAUSE</button>
       <div id="errorMsg" class="error-banner" hidden></div>
     </div>
@@ -69,12 +75,17 @@
       <label class="toggle" id="toggleLines"><input type="checkbox" id="showLines" checked><span>PLEXUS</span></label>
       <label class="toggle" id="toggleHud"><input type="checkbox" id="showHud" checked><span>HUD</span></label>
       <label class="toggle" id="toggleMask"><input type="checkbox" id="showMask"><span>MASK</span></label>
-      <label class="toggle" id="toggleInv"><input type="checkbox" id="invToggle"><span>INV</span></label>
       <label class="toggle" id="toggleAudio"><input type="checkbox" id="audioToggle"><span>AUDIO</span></label>
       <label class="toggle" id="toggleUi"><input type="checkbox" id="uiToggle" checked><span>UI</span></label>
       <label class="toggle" id="toggleMirror"><input type="checkbox" id="mirrorToggle"><span>MIRR</span></label>
-      <button id="torchBtn" class="palette-btn" type="button" disabled>LIGHT</button>
       <button id="paletteBtn" class="palette-btn" type="button">MONO</button>
+      <button id="torchBtn" class="icon-round-btn" type="button" aria-label="Linterna" disabled>
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M9 18h6"></path>
+          <path d="M10 22h4"></path>
+          <path d="M12 2a7 7 0 0 0-4 12.74V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.26A7 7 0 0 0 12 2z"></path>
+        </svg>
+      </button>
     </div>
 
     <div class="actions">
