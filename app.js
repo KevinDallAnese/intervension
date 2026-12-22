@@ -1,6 +1,5 @@
 const video = document.getElementById('video');
 const canvas = document.getElementById('output');
-// Canvas visible: siempre limpio y acelerado por GPU
 const ctx = canvas.getContext('2d');
 
 // Salida en Full HD vertical 9:16
@@ -29,23 +28,33 @@ fxCanvas.width = OUT_W;
 fxCanvas.height = OUT_H;
 const fxCtx = fxCanvas.getContext('2d');
 
-// Textura estática de ruido analógico pre-generada UNA sola vez (0 costo de CPU en el loop)
-const GRAIN_SIZE = 256;
-const grainCanvas = document.createElement('canvas');
-grainCanvas.width = GRAIN_SIZE;
-grainCanvas.height = GRAIN_SIZE;
-const grainCtx = grainCanvas.getContext('2d');
-(function buildGrainTexture() {
-  const img = grainCtx.createImageData(GRAIN_SIZE, GRAIN_SIZE);
+// Pre-render de cianotipia (azul prusia + viñeta + grano analógico en UNA sola textura de 256x256)
+// Evita hacer 3 blend modes pesados por frame en el celular
+const CYAN_TEX_SIZE = 256;
+const cyanTexCanvas = document.createElement('canvas');
+cyanTexCanvas.width = CYAN_TEX_SIZE;
+cyanTexCanvas.height = CYAN_TEX_SIZE;
+const cyanTexCtx = cyanTexCanvas.getContext('2d');
+(function buildCyanotypeTexture() {
+  const grad = cyanTexCtx.createRadialGradient(
+    CYAN_TEX_SIZE * 0.5, CYAN_TEX_SIZE * 0.5, CYAN_TEX_SIZE * 0.15,
+    CYAN_TEX_SIZE * 0.5, CYAN_TEX_SIZE * 0.5, CYAN_TEX_SIZE * 0.65
+  );
+  grad.addColorStop(0, '#5bb5ff');
+  grad.addColorStop(1, '#08204a');
+  cyanTexCtx.fillStyle = grad;
+  cyanTexCtx.fillRect(0, 0, CYAN_TEX_SIZE, CYAN_TEX_SIZE);
+
+  // Grano analógico cocinado dentro de la misma textura
+  const img = cyanTexCtx.getImageData(0, 0, CYAN_TEX_SIZE, CYAN_TEX_SIZE);
   const d = img.data;
   for (let i = 0; i < d.length; i += 4) {
-    const v = 100 + Math.random() * 140;
-    d[i] = v;
-    d[i + 1] = v;
-    d[i + 2] = v;
-    d[i + 3] = 255;
+    const grain = (Math.random() - 0.5) * 42;
+    d[i] = Math.max(0, Math.min(255, d[i] + grain * 0.4));
+    d[i + 1] = Math.max(0, Math.min(255, d[i + 1] + grain * 0.7));
+    d[i + 2] = Math.max(0, Math.min(255, d[i + 2] + grain));
   }
-  grainCtx.putImageData(img, 0, 0);
+  cyanTexCtx.putImageData(img, 0, 0);
 })();
 
 // UI
@@ -85,7 +94,7 @@ const snapBtn = document.getElementById('snapBtn');
 const recBtn = document.getElementById('recBtn');
 const videoInput = document.getElementById('videoInput');
 
-// Configuración central por modo (null = cámara limpia / CLEAN)
+// Configuración central por modo
 const MODE_CONFIG = {
   clean: { p1: 'THRESH', p2: 'MIN AREA', usesBlobToggles: false },
   blob: { p1: 'THRESH', p2: 'MIN AREA', usesBlobToggles: true },
@@ -94,7 +103,7 @@ const MODE_CONFIG = {
   ascii: { p1: 'CUTOFF', p2: 'SCALE', usesBlobToggles: false }
 };
 
-// Paletas de color (incluye cianotipia CYAN)
+// Paletas de color
 const PALETTE_KEYS = ['mono', 'term', 'heat', 'red', 'cyan'];
 const PALETTES = {
   mono: {
@@ -161,8 +170,26 @@ const PALETTES = {
   }
 };
 
+// LUT precalculada de 256 colores para DIFF (evita allocaciones en el loop)
+const paletteLutR = new Uint8Array(256);
+const paletteLutG = new Uint8Array(256);
+const paletteLutB = new Uint8Array(256);
+
+function rebuildPaletteLut(pal) {
+  paletteLutR[0] = 0;
+  paletteLutG[0] = 0;
+  paletteLutB[0] = 0;
+  for (let v = 1; v < 256; v++) {
+    const [r, g, b] = pal.rgb(v);
+    paletteLutR[v] = r;
+    paletteLutG[v] = g;
+    paletteLutB[v] = b;
+  }
+}
+
 let paletteIdx = 0;
 let paletteKey = PALETTE_KEYS[paletteIdx];
+rebuildPaletteLut(PALETTES[paletteKey]);
 
 let mode = 'blob';
 let facingMode = 'environment';
@@ -187,6 +214,7 @@ let lastMaskImgData = null;
 // Frame diff
 let prevLuma = null;
 let trailBuffer = new Float32Array(PROC_W * PROC_H);
+let diffImgData = procCtx.createImageData(PROC_W, PROC_H);
 
 // Audio reactivo por 3 bandas (LOW / MID / HIGH)
 let audioCtx = null;
@@ -207,14 +235,14 @@ let lastTime = performance.now();
 let frames = 0;
 let currentFps = 0;
 
-// Service Worker (Auto-update Network First)
+// Service Worker
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   });
 }
 
-// Colapsar / expandir panel inferior y mostrar botón flotante de REC/STOP
+// Colapsar / expandir panel inferior
 collapseBtn.addEventListener('click', () => {
   const collapsed = controlPanel.classList.toggle('is-collapsed');
   collapseBtn.textContent = collapsed ? 'SHOW' : 'HIDE';
@@ -227,7 +255,6 @@ function applyModeConfig(nextMode) {
   const cfg = MODE_CONFIG[nextMode || 'clean'];
   threshLabel.textContent = cfg.p1;
   areaLabel.textContent = cfg.p2;
-  // Mantiene el espacio reservado para evitar que los botones globales salten
   blobSubToggles.classList.toggle('is-hidden', !cfg.usesBlobToggles);
   slidersWrap.classList.toggle('is-inactive', nextMode === null);
 }
@@ -235,7 +262,9 @@ function applyModeConfig(nextMode) {
 paletteBtn.addEventListener('click', () => {
   paletteIdx = (paletteIdx + 1) % PALETTE_KEYS.length;
   paletteKey = PALETTE_KEYS[paletteIdx];
-  paletteBtn.textContent = PALETTES[paletteKey].name;
+  const pal = PALETTES[paletteKey];
+  paletteBtn.textContent = pal.name;
+  rebuildPaletteLut(pal);
 });
 
 function formatTime(ms) {
@@ -263,7 +292,6 @@ function stopRecTimer() {
   recDot.hidden = true;
 }
 
-// Tocar un modo activo lo apaga y deja la cámara en modo CLEAN
 modeBtns.forEach(btn => {
   btn.addEventListener('click', () => {
     const target = btn.dataset.mode;
@@ -282,7 +310,10 @@ modeBtns.forEach(btn => {
       });
     }
     applyModeConfig(mode);
-    if (mode === 'diff') trailBuffer.fill(0);
+    if (mode === 'diff') {
+      trailBuffer.fill(0);
+      prevLuma = null;
+    }
   });
 });
 
@@ -573,7 +604,7 @@ function toggleRecording() {
 recBtn.addEventListener('click', toggleRecording);
 floatingRecBtn.addEventListener('click', toggleRecording);
 
-function drawCover(targetCtx, targetW, targetH) {
+function drawCover(targetCtx, targetW, targetH, useGrayscale = false) {
   const vw = video.videoWidth;
   const vh = video.videoHeight;
   if (!vw || !vh) return;
@@ -590,6 +621,9 @@ function drawCover(targetCtx, targetW, targetH) {
   }
 
   targetCtx.save();
+  if (useGrayscale) {
+    targetCtx.filter = 'grayscale(1) contrast(1.22)';
+  }
   if (mirrorToggle.checked) {
     targetCtx.translate(targetW, 0);
     targetCtx.scale(-1, 1);
@@ -598,29 +632,13 @@ function drawCover(targetCtx, targetW, targetH) {
   targetCtx.restore();
 }
 
-// Grade de cianotipia + ruido analógico liviano (offset aleatorio en GPU)
+// Grade de cianotipia en UNA sola pasada con textura pre-cocinada (azul + viñeta + ruido)
 function applyCyanotypeGrade(targetCtx) {
   targetCtx.save();
-  targetCtx.globalCompositeOperation = 'color';
-  targetCtx.fillStyle = '#1b5fa8';
-  targetCtx.fillRect(0, 0, OUT_W, OUT_H);
-
   targetCtx.globalCompositeOperation = 'multiply';
-  const grad = targetCtx.createRadialGradient(
-    OUT_W * 0.5, OUT_H * 0.5, OUT_W * 0.18,
-    OUT_W * 0.5, OUT_H * 0.5, OUT_H * 0.62
-  );
-  grad.addColorStop(0, '#7ec4ff');
-  grad.addColorStop(1, '#07193b');
-  targetCtx.fillStyle = grad;
-  targetCtx.fillRect(0, 0, OUT_W, OUT_H);
-
-  // Grano analógico de papel usando textura pre-generada
-  targetCtx.globalCompositeOperation = 'overlay';
-  targetCtx.globalAlpha = 0.22;
-  const ox = Math.floor(Math.random() * 64);
-  const oy = Math.floor(Math.random() * 64);
-  targetCtx.drawImage(grainCanvas, -ox, -oy, OUT_W + ox, OUT_H + oy);
+  const ox = Math.floor(Math.random() * 24);
+  const oy = Math.floor(Math.random() * 24);
+  targetCtx.drawImage(cyanTexCanvas, -ox, -oy, OUT_W + ox, OUT_H + oy);
   targetCtx.restore();
 }
 
@@ -932,17 +950,17 @@ function loop() {
     const baseParam = parseInt(minAreaInput.value, 10);
     const b = audioToggle.checked ? updateAudioBands() : { low: 0, mid: 0, high: 0 };
     const pal = PALETTES[paletteKey];
+    const isCyan = paletteKey === 'cyan';
     const shouldAnalyze = (frameCounter % ANALYZE_EVERY === 0);
     frameCounter++;
 
     if (mode === null) {
-      // Modo CLEAN: cámara normal (permite usar CYAN puro + ruido o solo HUD)
-      drawCover(ctx, OUT_W, OUT_H);
-      if (paletteKey === 'cyan') applyCyanotypeGrade(ctx);
-      blobCountEl.textContent = paletteKey === 'cyan' ? 'CLEAN CYAN' : 'CLEAN';
+      drawCover(ctx, OUT_W, OUT_H, isCyan);
+      if (isCyan) applyCyanotypeGrade(ctx);
+      blobCountEl.textContent = isCyan ? 'CLEAN CYAN' : 'CLEAN';
     } else if (mode === 'glitch') {
-      drawCover(fxCtx, OUT_W, OUT_H);
-      if (paletteKey === 'cyan') applyCyanotypeGrade(fxCtx);
+      drawCover(fxCtx, OUT_W, OUT_H, isCyan);
+      if (isCyan) applyCyanotypeGrade(fxCtx);
       ctx.drawImage(fxCanvas, 0, 0, OUT_W, OUT_H);
 
       const audioBoost = audioToggle.checked ? b.low * 100 : 0;
@@ -1003,8 +1021,8 @@ function loop() {
         ctx.imageSmoothingEnabled = false;
         ctx.drawImage(procCanvas, 0, 0, OUT_W, OUT_H);
       } else {
-        drawCover(ctx, OUT_W, OUT_H);
-        if (paletteKey === 'cyan') applyCyanotypeGrade(ctx);
+        drawCover(ctx, OUT_W, OUT_H, isCyan);
+        if (isCyan) applyCyanotypeGrade(ctx);
       }
 
       ctx.strokeStyle = `rgba(${pal.trailRgb}, 0.55)`;
@@ -1057,56 +1075,60 @@ function loop() {
         ctx.fillText(`${bl.cx.toFixed(2)}, ${bl.cy.toFixed(2)}`, bx + jx, by + bh + 22 + jy);
       }
       blobCountEl.textContent = `${String(trackedBlobs.length).padStart(2, '0')} BLOBS`;
-    } else {
-      if (frameCounter % 2 === 0 || !prevLuma) {
+    } else if (mode === 'diff') {
+      // DIFF optimizado con LUT (0 allocaciones por píxel) y análisis 1 cada 3 frames
+      if (shouldAnalyze || !prevLuma) {
+        drawCover(procCtx, PROC_W, PROC_H);
+        const imgData = procCtx.getImageData(0, 0, PROC_W, PROC_H);
+        const luma = getLumaArray(imgData);
+        const outData = diffImgData.data;
+        const decay = Math.min(0.97, 0.75 + (baseParam / 350) + (b.low * 0.14));
+        const sens = Math.max(6, (baseThresh * 0.25) - (b.low * 18));
+
+        for (let i = 0; i < luma.length; i++) {
+          const diff = prevLuma ? Math.abs(luma[i] - prevLuma[i]) : 0;
+          const next = diff > sens ? 255 : trailBuffer[i] * decay;
+          trailBuffer[i] = next;
+          const idx = next | 0;
+          const p4 = i << 2;
+          outData[p4] = paletteLutR[idx];
+          outData[p4 + 1] = paletteLutG[idx];
+          outData[p4 + 2] = paletteLutB[idx];
+          outData[p4 + 3] = 255;
+        }
+        prevLuma = luma;
+        procCtx.putImageData(diffImgData, 0, 0);
+      }
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(procCanvas, 0, 0, OUT_W, OUT_H);
+      blobCountEl.textContent = audioToggle.checked ? 'DIFF 3B' : 'DIFF TOP';
+    } else if (mode === 'ascii') {
+      if (shouldAnalyze) {
         drawCover(procCtx, PROC_W, PROC_H);
         const imgData = procCtx.getImageData(0, 0, PROC_W, PROC_H);
         const luma = getLumaArray(imgData);
 
-        if (mode === 'diff') {
-          const out = procCtx.createImageData(PROC_W, PROC_H);
-          const decay = Math.min(0.97, 0.75 + (baseParam / 350) + (b.low * 0.14));
-          const sens = Math.max(6, (baseThresh * 0.25) - (b.low * 18));
+        ctx.fillStyle = isCyan ? '#07193b' : '#000000';
+        ctx.fillRect(0, 0, OUT_W, OUT_H);
+        const chars = ' .:-=+*#%@';
+        const step = Math.max(5, Math.min(22, Math.round(baseParam / 4) + 5 + Math.round(b.mid * 7)));
+        const cellW = OUT_W / (PROC_W / (step / 2));
+        const cellH = cellW * 1.15;
+        ctx.fillStyle = pal.fg;
+        ctx.font = `${Math.round(cellH)}px monospace`;
 
-          for (let i = 0; i < luma.length; i++) {
-            const diff = prevLuma ? Math.abs(luma[i] - prevLuma[i]) : 0;
-            const val = diff > sens ? 255 : 0;
-            trailBuffer[i] = Math.max(val, trailBuffer[i] * decay);
-            const v = trailBuffer[i];
-            const [r, g, blc] = v > 1 ? pal.rgb(v) : [0, 0, 0];
-            out.data[i * 4] = r;
-            out.data[i * 4 + 1] = g;
-            out.data[i * 4 + 2] = blc;
-            out.data[i * 4 + 3] = 255;
-          }
-          prevLuma = luma;
-          procCtx.putImageData(out, 0, 0);
-          ctx.imageSmoothingEnabled = false;
-          ctx.drawImage(procCanvas, 0, 0, OUT_W, OUT_H);
-          blobCountEl.textContent = audioToggle.checked ? 'DIFF 3B' : 'DIFF TOP';
-        } else if (mode === 'ascii') {
-          ctx.fillStyle = paletteKey === 'cyan' ? '#07193b' : '#000000';
-          ctx.fillRect(0, 0, OUT_W, OUT_H);
-          const chars = ' .:-=+*#%@';
-          const step = Math.max(5, Math.min(22, Math.round(baseParam / 4) + 5 + Math.round(b.mid * 7)));
-          const cellW = OUT_W / (PROC_W / (step / 2));
-          const cellH = cellW * 1.15;
-          ctx.fillStyle = pal.fg;
-          ctx.font = `${Math.round(cellH)}px monospace`;
-
-          for (let y = 0; y < OUT_H; y += cellH) {
-            for (let x = 0; x < OUT_W; x += cellW) {
-              const px = Math.min(PROC_W - 1, Math.floor((x / OUT_W) * PROC_W));
-              const py = Math.min(PROC_H - 1, Math.floor((y / OUT_H) * PROC_H));
-              const l = luma[py * PROC_W + px];
-              if (l > baseThresh * 0.25) {
-                const ci = Math.min(chars.length - 1, Math.floor((l / 255) * chars.length));
-                ctx.fillText(chars[ci], x, y);
-              }
+        for (let y = 0; y < OUT_H; y += cellH) {
+          for (let x = 0; x < OUT_W; x += cellW) {
+            const px = Math.min(PROC_W - 1, Math.floor((x / OUT_W) * PROC_W));
+            const py = Math.min(PROC_H - 1, Math.floor((y / OUT_H) * PROC_H));
+            const l = luma[py * PROC_W + px];
+            if (l > baseThresh * 0.25) {
+              const ci = Math.min(chars.length - 1, Math.floor((l / 255) * chars.length));
+              ctx.fillText(chars[ci], x, y);
             }
           }
-          blobCountEl.textContent = audioToggle.checked ? 'ASCII 3B' : 'ASCII MAT';
         }
+        blobCountEl.textContent = audioToggle.checked ? 'ASCII 3B' : 'ASCII MAT';
       }
     }
 
