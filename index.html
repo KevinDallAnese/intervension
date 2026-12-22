@@ -70,16 +70,10 @@
       </div>
     </div>
 
-    <!-- Fila fija contextual (Opción A): sin saltos ni vacío negro -->
-    <div class="context-bar">
-      <div class="sub-toggles" id="blobSubToggles">
-        <label class="toggle toggle-sub" id="toggleLines"><input type="checkbox" id="showLines" checked><span>PLEXUS</span></label>
-        <label class="toggle toggle-sub" id="toggleMask"><input type="checkbox" id="showMask"><span>MASK</span></label>
-      </div>
-      <div class="mode-hint-bar" id="modeHintBar" hidden>
-        <span class="mode-hint-text" id="modeHintText">CLEAN · CÁMARA SIN FILTRO</span>
-        <button id="resetSlidersBtn" class="reset-btn" type="button">RESET</button>
-      </div>
+    <!-- Plan B: colapsa en los modos que no son BLOB (sin vacío negro ni hints) -->
+    <div class="sub-toggles" id="blobSubToggles">
+      <label class="toggle toggle-sub" id="toggleLines"><input type="checkbox" id="showLines" checked><span>PLEXUS</span></label>
+      <label class="toggle toggle-sub" id="toggleMask"><input type="checkbox" id="showMask"><span>MASK</span></label>
     </div>
 
     <!-- Fila fija global -->
