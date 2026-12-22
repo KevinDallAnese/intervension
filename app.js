@@ -29,6 +29,7 @@ fxCanvas.height = OUT_H;
 const fxCtx = fxCanvas.getContext('2d');
 
 // Textura pre-renderizada de cianotipia (azul prusia + viñeta + grano analógico)
+// Más saturada y profunda para no necesitar ctx.filter='grayscale()' en cada frame
 const CYAN_TEX_SIZE = 256;
 const cyanTexCanvas = document.createElement('canvas');
 cyanTexCanvas.width = CYAN_TEX_SIZE;
@@ -36,19 +37,19 @@ cyanTexCanvas.height = CYAN_TEX_SIZE;
 const cyanTexCtx = cyanTexCanvas.getContext('2d');
 (function buildCyanotypeTexture() {
   const grad = cyanTexCtx.createRadialGradient(
-    CYAN_TEX_SIZE * 0.5, CYAN_TEX_SIZE * 0.5, CYAN_TEX_SIZE * 0.15,
-    CYAN_TEX_SIZE * 0.5, CYAN_TEX_SIZE * 0.5, CYAN_TEX_SIZE * 0.65
+    CYAN_TEX_SIZE * 0.5, CYAN_TEX_SIZE * 0.5, CYAN_TEX_SIZE * 0.14,
+    CYAN_TEX_SIZE * 0.5, CYAN_TEX_SIZE * 0.5, CYAN_TEX_SIZE * 0.66
   );
-  grad.addColorStop(0, '#5bb5ff');
-  grad.addColorStop(1, '#08204a');
+  grad.addColorStop(0, '#44a4ff');
+  grad.addColorStop(1, '#051636');
   cyanTexCtx.fillStyle = grad;
   cyanTexCtx.fillRect(0, 0, CYAN_TEX_SIZE, CYAN_TEX_SIZE);
 
   const img = cyanTexCtx.getImageData(0, 0, CYAN_TEX_SIZE, CYAN_TEX_SIZE);
   const d = img.data;
   for (let i = 0; i < d.length; i += 4) {
-    const grain = (Math.random() - 0.5) * 42;
-    d[i] = Math.max(0, Math.min(255, d[i] + grain * 0.4));
+    const grain = (Math.random() - 0.5) * 44;
+    d[i] = Math.max(0, Math.min(255, d[i] + grain * 0.35));
     d[i + 1] = Math.max(0, Math.min(255, d[i + 1] + grain * 0.7));
     d[i + 2] = Math.max(0, Math.min(255, d[i + 2] + grain));
   }
@@ -108,27 +109,27 @@ const PALETTES = {
   mono: {
     name: 'MONO',
     fg: '#ffffff',
-    line: 'rgba(255, 255, 255, 0.65)',
-    hud: 'rgba(255, 255, 255, 0.35)',
-    grid: 'rgba(255, 255, 255, 0.08)',
+    line: 'rgba(255, 255, 255, 0.55)',
+    hud: 'rgba(255, 255, 255, 0.42)',
+    grid: 'rgba(255, 255, 255, 0.09)',
     trailRgb: '255, 255, 255',
     rgb: (v) => [v, v, v]
   },
   term: {
     name: 'TERM',
     fg: '#4dff88',
-    line: 'rgba(77, 255, 136, 0.65)',
-    hud: 'rgba(77, 255, 136, 0.42)',
-    grid: 'rgba(77, 255, 136, 0.1)',
+    line: 'rgba(77, 255, 136, 0.55)',
+    hud: 'rgba(77, 255, 136, 0.48)',
+    grid: 'rgba(77, 255, 136, 0.12)',
     trailRgb: '77, 255, 136',
     rgb: (v) => [v * 0.15, v, v * 0.48]
   },
   heat: {
     name: 'HEAT',
     fg: '#ffb347',
-    line: 'rgba(255, 179, 71, 0.72)',
-    hud: 'rgba(255, 120, 60, 0.45)',
-    grid: 'rgba(255, 90, 50, 0.1)',
+    line: 'rgba(255, 179, 71, 0.6)',
+    hud: 'rgba(255, 120, 60, 0.52)',
+    grid: 'rgba(255, 90, 50, 0.12)',
     trailRgb: '255, 179, 71',
     rgb: (v) => {
       const t = v / 255;
@@ -144,18 +145,18 @@ const PALETTES = {
   red: {
     name: 'RED',
     fg: '#ff3b3b',
-    line: 'rgba(255, 59, 59, 0.7)',
-    hud: 'rgba(255, 59, 59, 0.45)',
-    grid: 'rgba(255, 59, 59, 0.1)',
+    line: 'rgba(255, 59, 59, 0.58)',
+    hud: 'rgba(255, 59, 59, 0.52)',
+    grid: 'rgba(255, 59, 59, 0.12)',
     trailRgb: '255, 59, 59',
     rgb: (v) => [v, v * 0.12, v * 0.12]
   },
   cyan: {
     name: 'CYAN',
     fg: '#5bb5ff',
-    line: 'rgba(166, 216, 255, 0.68)',
-    hud: 'rgba(130, 195, 255, 0.45)',
-    grid: 'rgba(130, 195, 255, 0.12)',
+    line: 'rgba(166, 216, 255, 0.55)',
+    hud: 'rgba(170, 220, 255, 0.62)',
+    grid: 'rgba(130, 195, 255, 0.16)',
     trailRgb: '166, 216, 255',
     rgb: (v) => {
       const t = v / 255;
@@ -235,7 +236,6 @@ let lastTime = performance.now();
 let frames = 0;
 let currentFps = 0;
 
-// CAM se destaca solo cuando no hay fuente activa
 camBtn.classList.add('is-standby');
 
 // Service Worker
@@ -608,7 +608,8 @@ function toggleRecording() {
 recBtn.addEventListener('click', toggleRecording);
 floatingRecBtn.addEventListener('click', toggleRecording);
 
-function drawCover(targetCtx, targetW, targetH, useGrayscale = false) {
+// Sin ctx.filter para evitar el cuello de botella en GPU móvil
+function drawCover(targetCtx, targetW, targetH) {
   const vw = video.videoWidth;
   const vh = video.videoHeight;
   if (!vw || !vh) return;
@@ -625,10 +626,6 @@ function drawCover(targetCtx, targetW, targetH, useGrayscale = false) {
   }
 
   targetCtx.save();
-  if (useGrayscale) {
-    targetCtx.filter = 'grayscale(1) contrast(1.22)';
-  }
-  // Espejo automático solo cuando se usa la cámara frontal
   if (!isFileSource && facingMode === 'user') {
     targetCtx.translate(targetW, 0);
     targetCtx.scale(-1, 1);
@@ -844,10 +841,23 @@ function drawUiOverlay(targetCtx, baseThresh, baseParam, pal) {
     targetCtx.fillStyle = '#f08a8a';
     targetCtx.font = '20px monospace';
     targetCtx.fillText(`REC ${recTimerEl.textContent}`, 304, 56);
+    // Puntito de paleta también visible durante REC
+    targetCtx.fillStyle = accent;
+    targetCtx.beginPath();
+    targetCtx.arc(432, 49, 6, 0, Math.PI * 2);
+    targetCtx.fill();
+    targetCtx.fillStyle = '#b5b5b5';
+    targetCtx.fillText(pal.name, 446, 56);
   } else {
     targetCtx.fillStyle = '#7a7a7a';
     targetCtx.font = '20px monospace';
-    targetCtx.fillText(`${statusText.textContent}  ·  ${pal.name}`, 280, 56);
+    targetCtx.fillText(statusText.textContent, 280, 56);
+    targetCtx.fillStyle = accent;
+    targetCtx.beginPath();
+    targetCtx.arc(362, 49, 6, 0, Math.PI * 2);
+    targetCtx.fill();
+    targetCtx.fillStyle = '#b5b5b5';
+    targetCtx.fillText(pal.name, 376, 56);
   }
 
   targetCtx.fillStyle = '#7a7a7a';
@@ -933,16 +943,16 @@ function drawUiOverlay(targetCtx, baseThresh, baseParam, pal) {
         ['AUDIO', audioToggle.checked]
       ];
   const tagW = (OUT_W - 72 - gap * (tags.length - 1)) / tags.length;
-  const tagY = py + 220;
-  targetCtx.font = '18px monospace';
+  const tagY = py + 216;
+  targetCtx.font = '600 20px monospace';
   targetCtx.textAlign = 'center';
   tags.forEach(([label, on], idx) => {
     const tx = 36 + idx * (tagW + gap);
-    targetCtx.strokeStyle = on ? accent : '#262626';
-    targetCtx.lineWidth = 1.5;
-    targetCtx.strokeRect(tx, tagY, tagW, 40);
-    targetCtx.fillStyle = on ? accent : '#555555';
-    targetCtx.fillText(label, tx + tagW / 2, tagY + 26);
+    targetCtx.strokeStyle = on ? accent : '#343434';
+    targetCtx.lineWidth = 2;
+    targetCtx.strokeRect(tx, tagY, tagW, 44);
+    targetCtx.fillStyle = on ? accent : '#6e6e6e';
+    targetCtx.fillText(label, tx + tagW / 2, tagY + 29);
   });
 
   targetCtx.restore();
@@ -959,11 +969,11 @@ function loop() {
     frameCounter++;
 
     if (mode === null) {
-      drawCover(ctx, OUT_W, OUT_H, isCyan);
+      drawCover(ctx, OUT_W, OUT_H);
       if (isCyan) applyCyanotypeGrade(ctx);
       blobCountEl.textContent = isCyan ? 'CLEAN CYAN' : 'CLEAN';
     } else if (mode === 'glitch') {
-      drawCover(fxCtx, OUT_W, OUT_H, isCyan);
+      drawCover(fxCtx, OUT_W, OUT_H);
       if (isCyan) applyCyanotypeGrade(fxCtx);
       ctx.drawImage(fxCanvas, 0, 0, OUT_W, OUT_H);
 
@@ -1025,12 +1035,12 @@ function loop() {
         ctx.imageSmoothingEnabled = false;
         ctx.drawImage(procCanvas, 0, 0, OUT_W, OUT_H);
       } else {
-        drawCover(ctx, OUT_W, OUT_H, isCyan);
+        drawCover(ctx, OUT_W, OUT_H);
         if (isCyan) applyCyanotypeGrade(ctx);
       }
 
-      ctx.strokeStyle = `rgba(${pal.trailRgb}, 0.55)`;
-      ctx.lineWidth = 3 + b.mid * 4;
+      ctx.strokeStyle = `rgba(${pal.trailRgb}, 0.45)`;
+      ctx.lineWidth = 2 + b.mid * 3;
       for (const bl of trackedBlobs) {
         if (bl.trail.length > 1) {
           ctx.beginPath();
@@ -1044,7 +1054,7 @@ function loop() {
 
       if (showLines.checked && trackedBlobs.length > 1) {
         ctx.strokeStyle = pal.line;
-        ctx.lineWidth = 2 + b.mid * 4;
+        ctx.lineWidth = 1.5 + b.mid * 3;
         ctx.beginPath();
         for (let i = 0; i < trackedBlobs.length; i++) {
           for (let j = i + 1; j < trackedBlobs.length; j++) {
@@ -1061,6 +1071,7 @@ function loop() {
         ctx.stroke();
       }
 
+      const showCoords = trackedBlobs.length <= 4;
       const jitter = audioToggle.checked ? (b.high * 8) : 0;
       for (const bl of trackedBlobs) {
         const bx = bl.x * OUT_W;
@@ -1068,15 +1079,24 @@ function loop() {
         const bw = bl.w * OUT_W;
         const bh = bl.h * OUT_H;
         ctx.strokeStyle = pal.fg;
-        ctx.lineWidth = 2.5 + b.low * 5;
+        ctx.lineWidth = 2.5 + b.low * 4;
         ctx.strokeRect(bx, by, bw, bh);
-        ctx.fillStyle = pal.fg;
+
         const jx = (Math.random() - 0.5) * jitter;
         const jy = (Math.random() - 0.5) * jitter;
-        ctx.font = '26px monospace';
-        ctx.fillText(`ID ${bl.id}`, bx + jx, by - 10 + jy);
-        ctx.font = '18px monospace';
-        ctx.fillText(`${bl.cx.toFixed(2)}, ${bl.cy.toFixed(2)}`, bx + jx, by + bh + 22 + jy);
+        const label = `ID ${bl.id}`;
+        ctx.font = '24px monospace';
+        const tw = ctx.measureText(label).width;
+        // Fondo oscuro semitransparente para legibilidad
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.68)';
+        ctx.fillRect(bx + jx - 2, by - 32 + jy, tw + 10, 28);
+        ctx.fillStyle = pal.fg;
+        ctx.fillText(label, bx + jx + 3, by - 10 + jy);
+
+        if (showCoords) {
+          ctx.font = '18px monospace';
+          ctx.fillText(`${bl.cx.toFixed(2)}, ${bl.cy.toFixed(2)}`, bx + jx, by + bh + 22 + jy);
+        }
       }
       blobCountEl.textContent = `${String(trackedBlobs.length).padStart(2, '0')} BLOBS`;
     } else if (mode === 'diff') {
@@ -1085,12 +1105,17 @@ function loop() {
         const imgData = procCtx.getImageData(0, 0, PROC_W, PROC_H);
         const luma = getLumaArray(imgData);
         const outData = diffImgData.data;
-        const decay = Math.min(0.97, 0.75 + (baseParam / 350) + (b.low * 0.14));
-        const sens = Math.max(6, (baseThresh * 0.25) - (b.low * 18));
+        // Decay más contenido y curva suave en paneos rápidos para evitar fogonazos blancos
+        const decay = Math.min(0.92, 0.72 + (baseParam / 420) + (b.low * 0.1));
+        const sens = Math.max(8, (baseThresh * 0.25) - (b.low * 16));
 
         for (let i = 0; i < luma.length; i++) {
           const diff = prevLuma ? Math.abs(luma[i] - prevLuma[i]) : 0;
-          const next = diff > sens ? 255 : trailBuffer[i] * decay;
+          let next = trailBuffer[i] * decay;
+          if (diff > sens) {
+            const peak = Math.min(255, 165 + diff * 0.9);
+            if (peak > next) next = peak;
+          }
           trailBuffer[i] = next;
           const idx = next | 0;
           const p4 = i << 2;
