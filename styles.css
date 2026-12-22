@@ -254,7 +254,7 @@ body {
   padding: 10px 14px 14px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .panel.is-collapsed {
@@ -291,11 +291,17 @@ body {
   color: #000000;
 }
 
-/* Sliders */
+/* Sliders (mantienen altura fija en modo CLEAN para no mover nada) */
 .sliders {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  transition: opacity 0.15s ease;
+}
+
+.sliders.is-inactive {
+  opacity: 0.25;
+  pointer-events: none;
 }
 
 .control-row {
@@ -357,22 +363,34 @@ input[type="range"]::-moz-range-thumb {
   border-radius: 50%;
 }
 
-/* Toggles flexibles para que al ocultar algunos no queden huecos */
+/* Fila fija para sub-opciones de BLOB (reserva espacio sin mover los botones globales) */
+.sub-toggles {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+  height: 28px;
+}
+
+.sub-toggles.is-hidden {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* Fila fija de toggles globales */
 .toggles {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr) 32px;
   align-items: center;
   gap: 6px;
 }
 
 .toggle,
 .palette-btn {
-  flex: 1 1 60px;
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 30px;
-  padding: 0 8px;
+  height: 28px;
+  padding: 0 4px;
   border: 1px solid var(--border);
   border-radius: 999px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -390,7 +408,6 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .icon-round-btn {
-  flex: 0 0 32px;
   width: 32px;
   height: 32px;
   border-radius: 50%;
@@ -425,10 +442,6 @@ input[type="range"]::-moz-range-thumb {
   border-color: var(--accent);
   color: var(--accent);
   background: rgba(201, 195, 184, 0.09);
-}
-
-.toggle.is-hidden {
-  display: none;
 }
 
 /* Botones de acción jerarquizados */
