@@ -42,9 +42,19 @@
         <span class="corner br"></span>
       </div>
 
-      <button id="floatingRecBtn" class="floating-rec-btn" type="button" aria-label="Grabar o detener" hidden>
-        <span class="floating-rec-icon"></span>
-      </button>
+      <!-- Controles flotantes en modo HIDE: REC + Flash -->
+      <div class="floating-controls" id="floatingControls" hidden>
+        <button id="floatingRecBtn" class="floating-rec-btn" type="button" aria-label="Grabar o detener">
+          <span class="floating-rec-icon"></span>
+        </button>
+        <button id="floatingTorchBtn" class="floating-torch-btn" type="button" aria-label="Linterna" disabled>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 18h6"></path>
+            <path d="M10 22h4"></path>
+            <path d="M12 2a7 7 0 0 0-4 12.74V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.26A7 7 0 0 0 12 2z"></path>
+          </svg>
+        </button>
+      </div>
 
       <button id="playPauseBtn" class="play-pause-btn" type="button" hidden>PAUSE</button>
       <div id="errorMsg" class="error-banner" hidden></div>
@@ -70,7 +80,7 @@
       </div>
     </div>
 
-    <!-- Plan B: colapsa en los modos que no son BLOB (sin vacío negro ni hints) -->
+    <!-- Plan B: colapsa en los modos que no son BLOB -->
     <div class="sub-toggles" id="blobSubToggles">
       <label class="toggle toggle-sub" id="toggleLines"><input type="checkbox" id="showLines" checked><span>PLEXUS</span></label>
       <label class="toggle toggle-sub" id="toggleMask"><input type="checkbox" id="showMask"><span>MASK</span></label>
