@@ -1,13 +1,19 @@
 const video = document.getElementById('video');
 const canvas = document.getElementById('output');
-// Sin willReadFrequently en el canvas principal para devolver el render a la GPU
+// Canvas visible: siempre limpio (sin la UI duplicada) y acelerado por GPU
 const ctx = canvas.getContext('2d');
 
-// Salida en Full HD vertical 9:16 intacta (sin pixelar)
+// Salida en Full HD vertical 9:16
 const OUT_W = 1080;
 const OUT_H = 1920;
 canvas.width = OUT_W;
 canvas.height = OUT_H;
+
+// Canvas oculto solo para exportación (REC y SNAP): acá SÍ se quema la UI si está activa
+const recCanvas = document.createElement('canvas');
+recCanvas.width = OUT_W;
+recCanvas.height = OUT_H;
+const recCtx = recCanvas.getContext('2d');
 
 // Canvas oculto solo para análisis: más chico = escaneo mucho más rápido
 const PROC_W = 96;
@@ -132,7 +138,7 @@ let animationId = null;
 
 // Control de tasa de análisis (cook rate separado del render)
 let frameCounter = 0;
-const ANALYZE_EVERY = 3; // Analiza 1 de cada 3 frames
+const ANALYZE_EVERY = 3;
 
 // Tracking optimizado + Estelas
 const MAX_TRAIL = 10;
@@ -439,11 +445,21 @@ playPauseBtn.addEventListener('click', () => {
   }
 });
 
+// Captura instantánea: copia el visor limpio y le quema la UI solo al PNG exportado
 snapBtn.addEventListener('click', () => {
   if (video.readyState < 2) return;
+  recCtx.drawImage(canvas, 0, 0, OUT_W, OUT_H);
+  if (uiToggle.checked) {
+    drawUiOverlay(
+      recCtx,
+      parseInt(threshInput.value, 10),
+      parseInt(minAreaInput.value, 10),
+      PALETTES[paletteKey]
+    );
+  }
   const link = document.createElement('a');
   link.download = `td-cam-${Date.now()}.png`;
-  link.href = canvas.toDataURL('image/png');
+  link.href = recCanvas.toDataURL('image/png');
   link.click();
 });
 
@@ -460,7 +476,8 @@ function pickMimeType() {
 
 recBtn.addEventListener('click', () => {
   if (!isRecording) {
-    const canvasStream = canvas.captureStream(30);
+    // El stream se captura desde recCanvas (el que sí tiene la UI quemada)
+    const canvasStream = recCanvas.captureStream(30);
     const tracks = [...canvasStream.getVideoTracks()];
     if (audioStream) {
       tracks.push(...audioStream.getAudioTracks());
@@ -543,7 +560,6 @@ function findBlobs(luma, threshold, minArea, invert) {
   const len = PROC_W * PROC_H;
   const mask = new Uint8Array(len);
   const visited = new Uint8Array(len);
-  // Escala el área mínima al tamaño de procCanvas (96x170)
   const scaledMinArea = Math.max(2, Math.round(minArea * 0.45));
 
   for (let i = 0; i < len; i++) {
@@ -647,34 +663,34 @@ function updateTracking(detections) {
   }
 }
 
-function drawHudOverlay(b, pal) {
-  ctx.save();
-  ctx.strokeStyle = pal.hud;
-  ctx.lineWidth = 2;
+function drawHudOverlay(targetCtx, b, pal) {
+  targetCtx.save();
+  targetCtx.strokeStyle = pal.hud;
+  targetCtx.lineWidth = 2;
 
   const mx = OUT_W / 2;
   const my = OUT_H / 2;
   const crossSize = 30 + (audioToggle.checked ? b.high * 34 : 0);
-  ctx.beginPath();
-  ctx.moveTo(mx - crossSize, my); ctx.lineTo(mx + crossSize, my);
-  ctx.moveTo(mx, my - crossSize); ctx.lineTo(mx, my + crossSize);
-  ctx.stroke();
+  targetCtx.beginPath();
+  targetCtx.moveTo(mx - crossSize, my); targetCtx.lineTo(mx + crossSize, my);
+  targetCtx.moveTo(mx, my - crossSize); targetCtx.lineTo(mx, my + crossSize);
+  targetCtx.stroke();
 
-  ctx.strokeStyle = pal.grid;
-  ctx.lineWidth = 1;
+  targetCtx.strokeStyle = pal.grid;
+  targetCtx.lineWidth = 1;
   for (let x = OUT_W / 4; x < OUT_W; x += OUT_W / 4) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0); ctx.lineTo(x, OUT_H);
-    ctx.stroke();
+    targetCtx.beginPath();
+    targetCtx.moveTo(x, 0); targetCtx.lineTo(x, OUT_H);
+    targetCtx.stroke();
   }
   for (let y = OUT_H / 6; y < OUT_H; y += OUT_H / 6) {
-    ctx.beginPath();
-    ctx.moveTo(0, y); ctx.lineTo(OUT_W, y);
-    ctx.stroke();
+    targetCtx.beginPath();
+    targetCtx.moveTo(0, y); targetCtx.lineTo(OUT_W, y);
+    targetCtx.stroke();
   }
 
   if (audioToggle.checked) {
-    const baseY = OUT_H - (uiToggle.checked ? 320 : 54);
+    const baseY = OUT_H - 54;
     const baseX = OUT_W - 140;
     const barW = 24;
     const maxH = 74;
@@ -683,120 +699,120 @@ function drawHudOverlay(b, pal) {
       ['M', b.mid],
       ['H', b.high]
     ];
-    ctx.font = '14px monospace';
-    ctx.textAlign = 'center';
+    targetCtx.font = '14px monospace';
+    targetCtx.textAlign = 'center';
     items.forEach(([lbl, val], i) => {
       const x = baseX + i * 36;
       const h = Math.round(val * maxH);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-      ctx.fillRect(x, baseY - maxH, barW, maxH);
-      ctx.fillStyle = pal.fg;
-      ctx.fillRect(x, baseY - h, barW, h);
-      ctx.fillText(lbl, x + barW / 2, baseY + 18);
+      targetCtx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+      targetCtx.fillRect(x, baseY - maxH, barW, maxH);
+      targetCtx.fillStyle = pal.fg;
+      targetCtx.fillRect(x, baseY - h, barW, h);
+      targetCtx.fillText(lbl, x + barW / 2, baseY + 18);
     });
-    ctx.textAlign = 'left';
+    targetCtx.textAlign = 'left';
   }
-  ctx.restore();
+  targetCtx.restore();
 }
 
-function drawUiOverlay(baseThresh, baseParam, pal) {
-  ctx.save();
+function drawUiOverlay(targetCtx, baseThresh, baseParam, pal) {
+  targetCtx.save();
   const cfg = MODE_CONFIG[mode];
   const topH = 98;
   const botH = 290;
   const accent = pal.fg;
 
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.88)';
-  ctx.fillRect(0, 0, OUT_W, topH);
-  ctx.strokeStyle = '#262626';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(0, topH); ctx.lineTo(OUT_W, topH);
-  ctx.stroke();
+  targetCtx.fillStyle = 'rgba(0, 0, 0, 0.88)';
+  targetCtx.fillRect(0, 0, OUT_W, topH);
+  targetCtx.strokeStyle = '#262626';
+  targetCtx.lineWidth = 2;
+  targetCtx.beginPath();
+  targetCtx.moveTo(0, topH); targetCtx.lineTo(OUT_W, topH);
+  targetCtx.stroke();
 
-  ctx.fillStyle = accent;
-  ctx.font = '600 32px Cinzel, Georgia, serif';
-  ctx.fillText('TD CAM', 36, 60);
+  targetCtx.fillStyle = accent;
+  targetCtx.font = '600 32px Cinzel, Georgia, serif';
+  targetCtx.fillText('TD CAM', 36, 60);
 
   if (isRecording) {
     const blinkOn = Math.floor(performance.now() / 500) % 2 === 0;
-    ctx.fillStyle = blinkOn ? '#a83232' : 'rgba(168, 50, 50, 0.25)';
-    ctx.beginPath();
-    ctx.arc(218, 49, 8, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#e28888';
-    ctx.font = '20px monospace';
-    ctx.fillText(`REC ${recTimerEl.textContent}`, 236, 56);
+    targetCtx.fillStyle = blinkOn ? '#c93b3b' : 'rgba(201, 59, 59, 0.25)';
+    targetCtx.beginPath();
+    targetCtx.arc(218, 49, 8, 0, Math.PI * 2);
+    targetCtx.fill();
+    targetCtx.fillStyle = '#f08a8a';
+    targetCtx.font = '20px monospace';
+    targetCtx.fillText(`REC ${recTimerEl.textContent}`, 236, 56);
   } else {
-    ctx.fillStyle = '#7a7a7a';
-    ctx.font = '20px monospace';
-    ctx.fillText(`${statusText.textContent}  ·  ${pal.name}`, 212, 56);
+    targetCtx.fillStyle = '#7a7a7a';
+    targetCtx.font = '20px monospace';
+    targetCtx.fillText(`${statusText.textContent}  ·  ${pal.name}`, 212, 56);
   }
 
-  ctx.fillStyle = '#7a7a7a';
-  ctx.textAlign = 'right';
+  targetCtx.fillStyle = '#7a7a7a';
+  targetCtx.textAlign = 'right';
   const fpsStr = `${String(currentFps).padStart(2, '0')} FPS`;
-  ctx.fillText(`${fpsStr}  |  ${blobCountEl.textContent}`, OUT_W - 36, 56);
-  ctx.textAlign = 'left';
+  targetCtx.fillText(`${fpsStr}  |  ${blobCountEl.textContent}`, OUT_W - 36, 56);
+  targetCtx.textAlign = 'left';
 
   const cLen = 28;
   const cTop = topH + 22;
   const cBot = OUT_H - botH - 22;
-  ctx.strokeStyle = pal.hud;
-  ctx.lineWidth = 2.5;
-  ctx.beginPath();
-  ctx.moveTo(22, cTop + cLen); ctx.lineTo(22, cTop); ctx.lineTo(22 + cLen, cTop);
-  ctx.moveTo(OUT_W - 22 - cLen, cTop); ctx.lineTo(OUT_W - 22, cTop); ctx.lineTo(OUT_W - 22, cTop + cLen);
-  ctx.moveTo(22, cBot - cLen); ctx.lineTo(22, cBot); ctx.lineTo(22 + cLen, cBot);
-  ctx.moveTo(OUT_W - 22 - cLen, cBot); ctx.lineTo(OUT_W - 22, cBot); ctx.lineTo(OUT_W - 22, cBot - cLen);
-  ctx.stroke();
+  targetCtx.strokeStyle = pal.hud;
+  targetCtx.lineWidth = 2.5;
+  targetCtx.beginPath();
+  targetCtx.moveTo(22, cTop + cLen); targetCtx.lineTo(22, cTop); targetCtx.lineTo(22 + cLen, cTop);
+  targetCtx.moveTo(OUT_W - 22 - cLen, cTop); targetCtx.lineTo(OUT_W - 22, cTop); targetCtx.lineTo(OUT_W - 22, cTop + cLen);
+  targetCtx.moveTo(22, cBot - cLen); targetCtx.lineTo(22, cBot); targetCtx.lineTo(22 + cLen, cBot);
+  targetCtx.moveTo(OUT_W - 22 - cLen, cBot); targetCtx.lineTo(OUT_W - 22, cBot); targetCtx.lineTo(OUT_W - 22, cBot - cLen);
+  targetCtx.stroke();
 
   const py = OUT_H - botH;
-  ctx.fillStyle = 'rgba(10, 10, 10, 0.90)';
-  ctx.fillRect(0, py, OUT_W, botH);
-  ctx.strokeStyle = '#262626';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(0, py); ctx.lineTo(OUT_W, py);
-  ctx.stroke();
+  targetCtx.fillStyle = 'rgba(10, 10, 10, 0.90)';
+  targetCtx.fillRect(0, py, OUT_W, botH);
+  targetCtx.strokeStyle = '#262626';
+  targetCtx.lineWidth = 2;
+  targetCtx.beginPath();
+  targetCtx.moveTo(0, py); targetCtx.lineTo(OUT_W, py);
+  targetCtx.stroke();
 
   const modes = ['blob', 'glitch', 'diff', 'ascii'];
   const gap = 14;
   const btnW = (OUT_W - 72 - gap * 3) / 4;
   const btnY = py + 28;
   const btnH = 52;
-  ctx.font = '600 22px Cinzel, Georgia, serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
+  targetCtx.font = '600 22px Cinzel, Georgia, serif';
+  targetCtx.textAlign = 'center';
+  targetCtx.textBaseline = 'middle';
 
   modes.forEach((m, idx) => {
     const bx = 36 + idx * (btnW + gap);
     const active = m === mode;
-    ctx.fillStyle = active ? accent : 'transparent';
-    ctx.fillRect(bx, btnY, btnW, btnH);
-    ctx.strokeStyle = active ? accent : '#262626';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(bx, btnY, btnW, btnH);
-    ctx.fillStyle = active ? '#000000' : '#7a7a7a';
-    ctx.fillText(m.toUpperCase(), bx + btnW / 2, btnY + btnH / 2 + 1);
+    targetCtx.fillStyle = active ? accent : 'transparent';
+    targetCtx.fillRect(bx, btnY, btnW, btnH);
+    targetCtx.strokeStyle = active ? accent : '#262626';
+    targetCtx.lineWidth = 2;
+    targetCtx.strokeRect(bx, btnY, btnW, btnH);
+    targetCtx.fillStyle = active ? '#000000' : '#7a7a7a';
+    targetCtx.fillText(m.toUpperCase(), bx + btnW / 2, btnY + btnH / 2 + 1);
   });
 
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
+  targetCtx.textAlign = 'left';
+  targetCtx.textBaseline = 'alphabetic';
   const drawSliderRow = (label, value, min, max, ry) => {
-    ctx.fillStyle = '#7a7a7a';
-    ctx.font = '20px monospace';
-    ctx.fillText(label, 36, ry);
-    ctx.fillStyle = '#eaeaea';
-    ctx.fillText(String(value), 160, ry);
+    targetCtx.fillStyle = '#7a7a7a';
+    targetCtx.font = '20px monospace';
+    targetCtx.fillText(label, 36, ry);
+    targetCtx.fillStyle = '#eaeaea';
+    targetCtx.fillText(String(value), 160, ry);
 
     const sx = 232;
     const sw = OUT_W - sx - 36;
     const norm = Math.max(0, Math.min(1, (value - min) / (max - min)));
-    ctx.fillStyle = '#404040';
-    ctx.fillRect(sx, ry - 8, sw, 4);
-    ctx.fillStyle = accent;
-    ctx.fillRect(sx + norm * sw - 10, ry - 18, 20, 24);
+    targetCtx.fillStyle = '#404040';
+    targetCtx.fillRect(sx, ry - 8, sw, 4);
+    targetCtx.fillStyle = accent;
+    targetCtx.fillRect(sx + norm * sw - 10, ry - 18, 20, 24);
   };
 
   drawSliderRow(cfg.p1, baseThresh, 15, 245, py + 132);
@@ -811,20 +827,20 @@ function drawUiOverlay(baseThresh, baseParam, pal) {
   ];
   const tagW = (OUT_W - 72 - gap * 4) / 5;
   const tagY = py + 220;
-  ctx.font = '17px monospace';
-  ctx.textAlign = 'center';
+  targetCtx.font = '17px monospace';
+  targetCtx.textAlign = 'center';
   tags.forEach(([label, on, disabled], idx) => {
     const tx = 36 + idx * (tagW + gap);
-    ctx.globalAlpha = disabled ? 0.3 : 1;
-    ctx.strokeStyle = on ? accent : '#262626';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(tx, tagY, tagW, 40);
-    ctx.fillStyle = on ? accent : '#555555';
-    ctx.fillText(label, tx + tagW / 2, tagY + 26);
+    targetCtx.globalAlpha = disabled ? 0.3 : 1;
+    targetCtx.strokeStyle = on ? accent : '#262626';
+    targetCtx.lineWidth = 1.5;
+    targetCtx.strokeRect(tx, tagY, tagW, 40);
+    targetCtx.fillStyle = on ? accent : '#555555';
+    targetCtx.fillText(label, tx + tagW / 2, tagY + 26);
   });
-  ctx.globalAlpha = 1;
+  targetCtx.globalAlpha = 1;
 
-  ctx.restore();
+  targetCtx.restore();
 }
 
 function loop() {
@@ -870,7 +886,6 @@ function loop() {
 
       blobCountEl.textContent = audioToggle.checked ? 'GLITCH 3B' : 'GLITCH TOP';
     } else if (mode === 'blob') {
-      // Solo analiza 1 de cada 3 frames (el resto reusa trackedBlobs)
       if (shouldAnalyze) {
         drawCover(procCtx, PROC_W, PROC_H);
         const imgData = procCtx.getImageData(0, 0, PROC_W, PROC_H);
@@ -899,11 +914,9 @@ function loop() {
         ctx.imageSmoothingEnabled = false;
         ctx.drawImage(procCanvas, 0, 0, OUT_W, OUT_H);
       } else {
-        // El video se dibuja SIEMPRE en 1080x1920 completo
         drawCover(ctx, OUT_W, OUT_H);
       }
 
-      // Estelas en UNA sola pasada por blob
       ctx.strokeStyle = `rgba(${pal.trailRgb}, 0.55)`;
       ctx.lineWidth = 3 + b.mid * 4;
       for (const bl of trackedBlobs) {
@@ -917,7 +930,6 @@ function loop() {
         }
       }
 
-      // PLEXUS solo entre blobs cercanos
       if (showLines.checked && trackedBlobs.length > 1) {
         ctx.strokeStyle = pal.line;
         ctx.lineWidth = 2 + b.mid * 4;
@@ -956,7 +968,6 @@ function loop() {
       }
       blobCountEl.textContent = `${String(trackedBlobs.length).padStart(2, '0')} BLOBS`;
     } else {
-      // DIFF y ASCII: también solo analizan 1 de cada 2 frames para aliviar el CPU
       if (frameCounter % 2 === 0 || !prevLuma) {
         drawCover(procCtx, PROC_W, PROC_H);
         const imgData = procCtx.getImageData(0, 0, PROC_W, PROC_H);
@@ -1009,8 +1020,15 @@ function loop() {
       }
     }
 
-    if (showHud.checked) drawHudOverlay(b, pal);
-    if (uiToggle.checked) drawUiOverlay(baseThresh, baseParam, pal);
+    if (showHud.checked) drawHudOverlay(ctx, b, pal);
+
+    // Solo al grabar se copia al recCanvas y se quema la UI sobre el archivo final
+    if (isRecording) {
+      recCtx.drawImage(canvas, 0, 0, OUT_W, OUT_H);
+      if (uiToggle.checked) {
+        drawUiOverlay(recCtx, baseThresh, baseParam, pal);
+      }
+    }
 
     frames++;
     const now = performance.now();
