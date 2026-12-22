@@ -378,14 +378,7 @@ input[type="range"]::-moz-range-thumb {
   border-radius: 50%;
 }
 
-/* Barra contextual fija (Opción A) */
-.context-bar {
-  height: 26px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
+/* Sub-opciones de BLOB (se ocultan por completo en otros modos) */
 .sub-toggles {
   display: flex;
   justify-content: center;
@@ -400,40 +393,6 @@ input[type="range"]::-moz-range-thumb {
 .toggle-sub {
   min-width: 96px;
   height: 24px;
-}
-
-.mode-hint-bar {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 10px;
-  height: 24px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface-2);
-}
-
-.mode-hint-bar[hidden] {
-  display: none;
-}
-
-.mode-hint-text {
-  font-size: 9px;
-  letter-spacing: 0.1em;
-  color: var(--muted);
-}
-
-.reset-btn {
-  border: none;
-  background: transparent;
-  color: var(--accent);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 9px;
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  cursor: pointer;
-  padding: 2px 4px;
 }
 
 /* Fila global */
