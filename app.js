@@ -29,6 +29,25 @@ fxCanvas.width = OUT_W;
 fxCanvas.height = OUT_H;
 const fxCtx = fxCanvas.getContext('2d');
 
+// Textura estática de ruido analógico pre-generada UNA sola vez (0 costo de CPU en el loop)
+const GRAIN_SIZE = 256;
+const grainCanvas = document.createElement('canvas');
+grainCanvas.width = GRAIN_SIZE;
+grainCanvas.height = GRAIN_SIZE;
+const grainCtx = grainCanvas.getContext('2d');
+(function buildGrainTexture() {
+  const img = grainCtx.createImageData(GRAIN_SIZE, GRAIN_SIZE);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const v = 100 + Math.random() * 140;
+    d[i] = v;
+    d[i + 1] = v;
+    d[i + 2] = v;
+    d[i + 3] = 255;
+  }
+  grainCtx.putImageData(img, 0, 0);
+})();
+
 // UI
 const statusText = document.getElementById('statusText');
 const recDot = document.getElementById('recDot');
@@ -42,6 +61,8 @@ const controlPanel = document.getElementById('controlPanel');
 const floatingRecBtn = document.getElementById('floatingRecBtn');
 
 const modeBtns = document.querySelectorAll('.mode-btn');
+const slidersWrap = document.getElementById('slidersWrap');
+const blobSubToggles = document.getElementById('blobSubToggles');
 const threshInput = document.getElementById('thresh');
 const minAreaInput = document.getElementById('minArea');
 const threshLabel = document.getElementById('threshLabel');
@@ -58,17 +79,15 @@ const mirrorToggle = document.getElementById('mirrorToggle');
 const torchBtn = document.getElementById('torchBtn');
 const paletteBtn = document.getElementById('paletteBtn');
 
-const toggleLines = document.getElementById('toggleLines');
-const toggleMask = document.getElementById('toggleMask');
-
 const camBtn = document.getElementById('camBtn');
 const switchBtn = document.getElementById('switchBtn');
 const snapBtn = document.getElementById('snapBtn');
 const recBtn = document.getElementById('recBtn');
 const videoInput = document.getElementById('videoInput');
 
-// Configuración central por modo
+// Configuración central por modo (null = cámara limpia / CLEAN)
 const MODE_CONFIG = {
+  clean: { p1: 'THRESH', p2: 'MIN AREA', usesBlobToggles: false },
   blob: { p1: 'THRESH', p2: 'MIN AREA', usesBlobToggles: true },
   glitch: { p1: 'FREQ', p2: 'SHIFT', usesBlobToggles: false },
   diff: { p1: 'SENS', p2: 'DECAY', usesBlobToggles: false },
@@ -131,7 +150,6 @@ const PALETTES = {
     grid: 'rgba(130, 195, 255, 0.12)',
     trailRgb: '166, 216, 255',
     rgb: (v) => {
-      // Azul prusia: sombras profundas (9, 28, 66) -> medios (28, 98, 178) -> luces (216, 241, 255)
       const t = v / 255;
       if (t < 0.5) {
         const k = t * 2;
@@ -206,11 +224,12 @@ collapseBtn.addEventListener('click', () => {
 });
 
 function applyModeConfig(nextMode) {
-  const cfg = MODE_CONFIG[nextMode];
+  const cfg = MODE_CONFIG[nextMode || 'clean'];
   threshLabel.textContent = cfg.p1;
   areaLabel.textContent = cfg.p2;
-  toggleLines.classList.toggle('is-hidden', !cfg.usesBlobToggles);
-  toggleMask.classList.toggle('is-hidden', !cfg.usesBlobToggles);
+  // Mantiene el espacio reservado para evitar que los botones globales salten
+  blobSubToggles.classList.toggle('is-hidden', !cfg.usesBlobToggles);
+  slidersWrap.classList.toggle('is-inactive', nextMode === null);
 }
 
 paletteBtn.addEventListener('click', () => {
@@ -244,15 +263,24 @@ function stopRecTimer() {
   recDot.hidden = true;
 }
 
+// Tocar un modo activo lo apaga y deja la cámara en modo CLEAN
 modeBtns.forEach(btn => {
   btn.addEventListener('click', () => {
-    modeBtns.forEach(b => {
-      b.classList.remove('is-active');
-      b.setAttribute('aria-selected', 'false');
-    });
-    btn.classList.add('is-active');
-    btn.setAttribute('aria-selected', 'true');
-    mode = btn.dataset.mode;
+    const target = btn.dataset.mode;
+    if (mode === target) {
+      mode = null;
+      modeBtns.forEach(b => {
+        b.classList.remove('is-active');
+        b.setAttribute('aria-selected', 'false');
+      });
+    } else {
+      mode = target;
+      modeBtns.forEach(b => {
+        const active = b.dataset.mode === target;
+        b.classList.toggle('is-active', active);
+        b.setAttribute('aria-selected', String(active));
+      });
+    }
     applyModeConfig(mode);
     if (mode === 'diff') trailBuffer.fill(0);
   });
@@ -570,7 +598,7 @@ function drawCover(targetCtx, targetW, targetH) {
   targetCtx.restore();
 }
 
-// Grade de cianotipia en GPU (solo cuando la paleta activa es CYAN)
+// Grade de cianotipia + ruido analógico liviano (offset aleatorio en GPU)
 function applyCyanotypeGrade(targetCtx) {
   targetCtx.save();
   targetCtx.globalCompositeOperation = 'color';
@@ -586,6 +614,13 @@ function applyCyanotypeGrade(targetCtx) {
   grad.addColorStop(1, '#07193b');
   targetCtx.fillStyle = grad;
   targetCtx.fillRect(0, 0, OUT_W, OUT_H);
+
+  // Grano analógico de papel usando textura pre-generada
+  targetCtx.globalCompositeOperation = 'overlay';
+  targetCtx.globalAlpha = 0.22;
+  const ox = Math.floor(Math.random() * 64);
+  const oy = Math.floor(Math.random() * 64);
+  targetCtx.drawImage(grainCanvas, -ox, -oy, OUT_W + ox, OUT_H + oy);
   targetCtx.restore();
 }
 
@@ -761,7 +796,7 @@ function drawHudOverlay(targetCtx, b, pal) {
 
 function drawUiOverlay(targetCtx, baseThresh, baseParam, pal) {
   targetCtx.save();
-  const cfg = MODE_CONFIG[mode];
+  const cfg = MODE_CONFIG[mode || 'clean'];
   const topH = 98;
   const botH = 290;
   const accent = pal.fg;
@@ -859,8 +894,10 @@ function drawUiOverlay(targetCtx, baseThresh, baseParam, pal) {
     targetCtx.fillRect(sx + norm * sw - 10, ry - 18, 20, 24);
   };
 
+  targetCtx.globalAlpha = mode ? 1 : 0.28;
   drawSliderRow(cfg.p1, baseThresh, 15, 245, py + 132);
   drawSliderRow(cfg.p2, baseParam, 2, 80, py + 188);
+  targetCtx.globalAlpha = 1;
 
   const tags = cfg.usesBlobToggles
     ? [
@@ -898,7 +935,12 @@ function loop() {
     const shouldAnalyze = (frameCounter % ANALYZE_EVERY === 0);
     frameCounter++;
 
-    if (mode === 'glitch') {
+    if (mode === null) {
+      // Modo CLEAN: cámara normal (permite usar CYAN puro + ruido o solo HUD)
+      drawCover(ctx, OUT_W, OUT_H);
+      if (paletteKey === 'cyan') applyCyanotypeGrade(ctx);
+      blobCountEl.textContent = paletteKey === 'cyan' ? 'CLEAN CYAN' : 'CLEAN';
+    } else if (mode === 'glitch') {
       drawCover(fxCtx, OUT_W, OUT_H);
       if (paletteKey === 'cyan') applyCyanotypeGrade(fxCtx);
       ctx.drawImage(fxCanvas, 0, 0, OUT_W, OUT_H);
