@@ -1,6 +1,6 @@
 const video = document.getElementById('video');
 const canvas = document.getElementById('output');
-// Canvas visible: siempre limpio (sin la UI duplicada) y acelerado por GPU
+// Canvas visible: siempre limpio y acelerado por GPU
 const ctx = canvas.getContext('2d');
 
 // Salida en Full HD vertical 9:16
@@ -9,13 +9,13 @@ const OUT_H = 1920;
 canvas.width = OUT_W;
 canvas.height = OUT_H;
 
-// Canvas oculto solo para exportación (REC y SNAP): acá SÍ se quema la UI si está activa
+// Canvas oculto solo para exportación (REC y SNAP)
 const recCanvas = document.createElement('canvas');
 recCanvas.width = OUT_W;
 recCanvas.height = OUT_H;
 const recCtx = recCanvas.getContext('2d');
 
-// Canvas oculto solo para análisis: más chico = escaneo mucho más rápido
+// Canvas oculto solo para análisis
 const PROC_W = 96;
 const PROC_H = 170;
 const procCanvas = document.createElement('canvas');
@@ -23,7 +23,7 @@ procCanvas.width = PROC_W;
 procCanvas.height = PROC_H;
 const procCtx = procCanvas.getContext('2d', { willReadFrequently: true });
 
-// Buffer auxiliar para GLITCH (corre en GPU sin leer píxeles)
+// Buffer auxiliar para GLITCH
 const fxCanvas = document.createElement('canvas');
 fxCanvas.width = OUT_W;
 fxCanvas.height = OUT_H;
@@ -39,6 +39,7 @@ const errorMsg = document.getElementById('errorMsg');
 const playPauseBtn = document.getElementById('playPauseBtn');
 const collapseBtn = document.getElementById('collapseBtn');
 const controlPanel = document.getElementById('controlPanel');
+const floatingRecBtn = document.getElementById('floatingRecBtn');
 
 const modeBtns = document.querySelectorAll('.mode-btn');
 const threshInput = document.getElementById('thresh');
@@ -51,7 +52,6 @@ const areaVal = document.getElementById('areaVal');
 const showLines = document.getElementById('showLines');
 const showHud = document.getElementById('showHud');
 const showMask = document.getElementById('showMask');
-const invToggle = document.getElementById('invToggle');
 const audioToggle = document.getElementById('audioToggle');
 const uiToggle = document.getElementById('uiToggle');
 const mirrorToggle = document.getElementById('mirrorToggle');
@@ -60,7 +60,6 @@ const paletteBtn = document.getElementById('paletteBtn');
 
 const toggleLines = document.getElementById('toggleLines');
 const toggleMask = document.getElementById('toggleMask');
-const toggleInv = document.getElementById('toggleInv');
 
 const camBtn = document.getElementById('camBtn');
 const switchBtn = document.getElementById('switchBtn');
@@ -136,7 +135,7 @@ let torchOn = false;
 let isFileSource = false;
 let animationId = null;
 
-// Control de tasa de análisis (cook rate separado del render)
+// Control de tasa de análisis
 let frameCounter = 0;
 const ANALYZE_EVERY = 3;
 
@@ -179,20 +178,22 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-// Colapsar / expandir panel inferior
+// Colapsar / expandir panel inferior y mostrar botón flotante de REC/STOP
 collapseBtn.addEventListener('click', () => {
   const collapsed = controlPanel.classList.toggle('is-collapsed');
   collapseBtn.textContent = collapsed ? 'SHOW' : 'HIDE';
   collapseBtn.setAttribute('aria-expanded', String(!collapsed));
+  floatingRecBtn.hidden = !collapsed;
+  floatingRecBtn.disabled = recBtn.disabled;
 });
 
 function applyModeConfig(nextMode) {
   const cfg = MODE_CONFIG[nextMode];
   threshLabel.textContent = cfg.p1;
   areaLabel.textContent = cfg.p2;
-  toggleLines.classList.toggle('is-disabled', !cfg.usesBlobToggles);
-  toggleMask.classList.toggle('is-disabled', !cfg.usesBlobToggles);
-  toggleInv.classList.toggle('is-disabled', !cfg.usesBlobToggles);
+  // Oculta por completo los toggles que no aplican al modo activo
+  toggleLines.classList.toggle('is-hidden', !cfg.usesBlobToggles);
+  toggleMask.classList.toggle('is-hidden', !cfg.usesBlobToggles);
 }
 
 paletteBtn.addEventListener('click', () => {
@@ -396,6 +397,7 @@ async function startCamera() {
     mirrorToggle.checked = facingMode === 'user';
     statusText.textContent = 'LIVE';
     recBtn.disabled = false;
+    floatingRecBtn.disabled = false;
     snapBtn.disabled = false;
     loop();
   } catch (err) {
@@ -427,6 +429,7 @@ videoInput.addEventListener('change', (e) => {
     mirrorToggle.checked = false;
     statusText.textContent = 'FILE';
     recBtn.disabled = false;
+    floatingRecBtn.disabled = false;
     snapBtn.disabled = false;
     playPauseBtn.textContent = 'PAUSE';
     playPauseBtn.hidden = false;
@@ -445,7 +448,7 @@ playPauseBtn.addEventListener('click', () => {
   }
 });
 
-// Captura instantánea: copia el visor limpio y le quema la UI solo al PNG exportado
+// Captura instantánea en PNG
 snapBtn.addEventListener('click', () => {
   if (video.readyState < 2) return;
   recCtx.drawImage(canvas, 0, 0, OUT_W, OUT_H);
@@ -458,7 +461,7 @@ snapBtn.addEventListener('click', () => {
     );
   }
   const link = document.createElement('a');
-  link.download = `td-cam-${Date.now()}.png`;
+  link.download = `dd-filter-${Date.now()}.png`;
   link.href = recCanvas.toDataURL('image/png');
   link.click();
 });
@@ -474,9 +477,9 @@ function pickMimeType() {
   return candidates.find(m => MediaRecorder.isTypeSupported(m)) || '';
 }
 
-recBtn.addEventListener('click', () => {
+function toggleRecording() {
+  if (recBtn.disabled) return;
   if (!isRecording) {
-    // El stream se captura desde recCanvas (el que sí tiene la UI quemada)
     const canvasStream = recCanvas.captureStream(30);
     const tracks = [...canvasStream.getVideoTracks()];
     if (audioStream) {
@@ -500,7 +503,7 @@ recBtn.addEventListener('click', () => {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `td-cam-${Date.now()}.${ext}`;
+      a.download = `dd-filter-${Date.now()}.${ext}`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
     };
@@ -508,6 +511,7 @@ recBtn.addEventListener('click', () => {
     isRecording = true;
     recBtn.textContent = 'STOP';
     recBtn.classList.add('is-recording');
+    floatingRecBtn.classList.add('is-recording');
     statusText.textContent = 'REC';
     startRecTimer();
   } else {
@@ -515,10 +519,14 @@ recBtn.addEventListener('click', () => {
     isRecording = false;
     recBtn.textContent = 'REC';
     recBtn.classList.remove('is-recording');
+    floatingRecBtn.classList.remove('is-recording');
     stopRecTimer();
     statusText.textContent = currentStream ? 'LIVE' : 'FILE';
   }
-});
+}
+
+recBtn.addEventListener('click', toggleRecording);
+floatingRecBtn.addEventListener('click', toggleRecording);
 
 function drawCover(targetCtx, targetW, targetH) {
   const vw = video.videoWidth;
@@ -556,14 +564,14 @@ function getLumaArray(imgData) {
   return luma;
 }
 
-function findBlobs(luma, threshold, minArea, invert) {
+function findBlobs(luma, threshold, minArea) {
   const len = PROC_W * PROC_H;
   const mask = new Uint8Array(len);
   const visited = new Uint8Array(len);
   const scaledMinArea = Math.max(2, Math.round(minArea * 0.45));
 
   for (let i = 0; i < len; i++) {
-    if (invert ? luma[i] <= threshold : luma[i] >= threshold) {
+    if (luma[i] >= threshold) {
       mask[i] = 1;
     }
   }
@@ -731,22 +739,22 @@ function drawUiOverlay(targetCtx, baseThresh, baseParam, pal) {
   targetCtx.stroke();
 
   targetCtx.fillStyle = accent;
-  targetCtx.font = '600 32px Cinzel, Georgia, serif';
-  targetCtx.fillText('TD CAM', 36, 60);
+  targetCtx.font = '600 30px Cinzel, Georgia, serif';
+  targetCtx.fillText('D.D FILTER', 36, 60);
 
   if (isRecording) {
     const blinkOn = Math.floor(performance.now() / 500) % 2 === 0;
     targetCtx.fillStyle = blinkOn ? '#c93b3b' : 'rgba(201, 59, 59, 0.25)';
     targetCtx.beginPath();
-    targetCtx.arc(218, 49, 8, 0, Math.PI * 2);
+    targetCtx.arc(286, 49, 8, 0, Math.PI * 2);
     targetCtx.fill();
     targetCtx.fillStyle = '#f08a8a';
     targetCtx.font = '20px monospace';
-    targetCtx.fillText(`REC ${recTimerEl.textContent}`, 236, 56);
+    targetCtx.fillText(`REC ${recTimerEl.textContent}`, 304, 56);
   } else {
     targetCtx.fillStyle = '#7a7a7a';
     targetCtx.font = '20px monospace';
-    targetCtx.fillText(`${statusText.textContent}  ·  ${pal.name}`, 212, 56);
+    targetCtx.fillText(`${statusText.textContent}  ·  ${pal.name}`, 280, 56);
   }
 
   targetCtx.fillStyle = '#7a7a7a';
@@ -818,27 +826,30 @@ function drawUiOverlay(targetCtx, baseThresh, baseParam, pal) {
   drawSliderRow(cfg.p1, baseThresh, 15, 245, py + 132);
   drawSliderRow(cfg.p2, baseParam, 2, 80, py + 188);
 
-  const tags = [
-    ['PLEXUS', showLines.checked && cfg.usesBlobToggles, !cfg.usesBlobToggles],
-    ['HUD', showHud.checked, false],
-    ['MASK', showMask.checked && cfg.usesBlobToggles, !cfg.usesBlobToggles],
-    ['INV', invToggle.checked && cfg.usesBlobToggles, !cfg.usesBlobToggles],
-    ['AUDIO', audioToggle.checked, false]
-  ];
-  const tagW = (OUT_W - 72 - gap * 4) / 5;
+  // Solo muestra los tags que aplican al modo actual
+  const tags = cfg.usesBlobToggles
+    ? [
+        ['PLEXUS', showLines.checked],
+        ['HUD', showHud.checked],
+        ['MASK', showMask.checked],
+        ['AUDIO', audioToggle.checked]
+      ]
+    : [
+        ['HUD', showHud.checked],
+        ['AUDIO', audioToggle.checked]
+      ];
+  const tagW = (OUT_W - 72 - gap * (tags.length - 1)) / tags.length;
   const tagY = py + 220;
-  targetCtx.font = '17px monospace';
+  targetCtx.font = '18px monospace';
   targetCtx.textAlign = 'center';
-  tags.forEach(([label, on, disabled], idx) => {
+  tags.forEach(([label, on], idx) => {
     const tx = 36 + idx * (tagW + gap);
-    targetCtx.globalAlpha = disabled ? 0.3 : 1;
     targetCtx.strokeStyle = on ? accent : '#262626';
     targetCtx.lineWidth = 1.5;
     targetCtx.strokeRect(tx, tagY, tagW, 40);
     targetCtx.fillStyle = on ? accent : '#555555';
     targetCtx.fillText(label, tx + tagW / 2, tagY + 26);
   });
-  targetCtx.globalAlpha = 1;
 
   targetCtx.restore();
 }
@@ -891,7 +902,7 @@ function loop() {
         const imgData = procCtx.getImageData(0, 0, PROC_W, PROC_H);
         const luma = getLumaArray(imgData);
         const effThresh = Math.max(15, baseThresh - Math.round(b.low * 60));
-        const { blobs, mask } = findBlobs(luma, effThresh, baseParam, invToggle.checked);
+        const { blobs, mask } = findBlobs(luma, effThresh, baseParam);
         updateTracking(blobs);
 
         if (showMask.checked) {
@@ -1022,7 +1033,7 @@ function loop() {
 
     if (showHud.checked) drawHudOverlay(ctx, b, pal);
 
-    // Solo al grabar se copia al recCanvas y se quema la UI sobre el archivo final
+    // Solo al grabar se copia al recCanvas y se quema la UI en el archivo final
     if (isRecording) {
       recCtx.drawImage(canvas, 0, 0, OUT_W, OUT_H);
       if (uiToggle.checked) {
