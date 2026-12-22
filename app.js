@@ -1,16 +1,17 @@
 const video = document.getElementById('video');
 const canvas = document.getElementById('output');
-const ctx = canvas.getContext('2d', { willReadFrequently: true });
+// Sin willReadFrequently en el canvas principal para devolver el render a la GPU
+const ctx = canvas.getContext('2d');
 
-// Salida en Full HD vertical 9:16 para historias
+// Salida en Full HD vertical 9:16 intacta (sin pixelar)
 const OUT_W = 1080;
 const OUT_H = 1920;
 canvas.width = OUT_W;
 canvas.height = OUT_H;
 
-// Canvas oculto de baja resolución solo para análisis (mantiene fluidez)
-const PROC_W = 144;
-const PROC_H = 256;
+// Canvas oculto solo para análisis: más chico = escaneo mucho más rápido
+const PROC_W = 96;
+const PROC_H = 170;
 const procCanvas = document.createElement('canvas');
 procCanvas.width = PROC_W;
 procCanvas.height = PROC_H;
@@ -129,13 +130,18 @@ let torchOn = false;
 let isFileSource = false;
 let animationId = null;
 
+// Control de tasa de análisis (cook rate separado del render)
+let frameCounter = 0;
+const ANALYZE_EVERY = 3; // Analiza 1 de cada 3 frames
+
 // Tracking optimizado + Estelas
 const MAX_TRAIL = 10;
 const MAX_BLOBS = 8;
 const MAX_PLEXUS_DIST = 0.42;
-const MAX_BLOB_AREA = Math.floor(PROC_W * PROC_H * 0.22); // Ignora piso/paredes gigantes
+const MAX_BLOB_AREA = Math.floor(PROC_W * PROC_H * 0.22);
 let nextId = 1;
 let trackedBlobs = [];
+let lastMaskImgData = null;
 
 // Frame diff
 let prevLuma = null;
@@ -289,7 +295,6 @@ audioToggle.addEventListener('change', () => {
   }
 });
 
-// Divide el espectro FFT en 3 bandas independientes: LOW / MID / HIGH
 function updateAudioBands() {
   if (!analyser || !audioData) {
     bands.low *= 0.85;
@@ -434,7 +439,6 @@ playPauseBtn.addEventListener('click', () => {
   }
 });
 
-// Captura instantánea en PNG (1080x1920)
 snapBtn.addEventListener('click', () => {
   if (video.readyState < 2) return;
   const link = document.createElement('a');
@@ -443,7 +447,6 @@ snapBtn.addEventListener('click', () => {
   link.click();
 });
 
-// Grabación del canvas con audio real (intenta MP4 nativo primero)
 function pickMimeType() {
   const candidates = [
     'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
@@ -500,7 +503,6 @@ recBtn.addEventListener('click', () => {
   }
 });
 
-// Recorte centrado estilo object-fit: cover a 9:16 + soporte de espejo
 function drawCover(targetCtx, targetW, targetH) {
   const vw = video.videoWidth;
   const vh = video.videoHeight;
@@ -541,6 +543,9 @@ function findBlobs(luma, threshold, minArea, invert) {
   const len = PROC_W * PROC_H;
   const mask = new Uint8Array(len);
   const visited = new Uint8Array(len);
+  // Escala el área mínima al tamaño de procCanvas (96x170)
+  const scaledMinArea = Math.max(2, Math.round(minArea * 0.45));
+
   for (let i = 0; i < len; i++) {
     if (invert ? luma[i] <= threshold : luma[i] >= threshold) {
       mask[i] = 1;
@@ -577,8 +582,7 @@ function findBlobs(luma, threshold, minArea, invert) {
           if (cy < PROC_H - 1 && mask[curr + PROC_W] && !visited[curr + PROC_W]) { visited[curr + PROC_W] = 1; stack.push(curr + PROC_W); }
         }
 
-        // Ignora manchas minúsculas y fondos gigantes (piso/pared)
-        if (area >= minArea && area <= MAX_BLOB_AREA) {
+        if (area >= scaledMinArea && area <= MAX_BLOB_AREA) {
           blobs.push({
             x: minX / PROC_W,
             y: minY / PROC_H,
@@ -593,7 +597,6 @@ function findBlobs(luma, threshold, minArea, invert) {
     }
   }
 
-  // Ordena por tamaño y recorta al máximo para no saturar FPS en el celu
   if (blobs.length > MAX_BLOBS) {
     blobs.sort((a, b) => b.area - a.area);
     blobs.length = MAX_BLOBS;
@@ -603,7 +606,7 @@ function findBlobs(luma, threshold, minArea, invert) {
 }
 
 function updateTracking(detections) {
-  const maxDist = 0.16;
+  const maxDist = 0.18;
   const matched = new Set();
 
   for (const tb of trackedBlobs) {
@@ -630,7 +633,7 @@ function updateTracking(detections) {
     }
   }
 
-  trackedBlobs = trackedBlobs.filter(tb => tb.lost <= 5);
+  trackedBlobs = trackedBlobs.filter(tb => tb.lost <= 4);
   for (let i = 0; i < detections.length; i++) {
     if (!matched.has(i) && trackedBlobs.length < MAX_BLOBS) {
       const det = detections[i];
@@ -830,6 +833,8 @@ function loop() {
     const baseParam = parseInt(minAreaInput.value, 10);
     const b = audioToggle.checked ? updateAudioBands() : { low: 0, mid: 0, high: 0 };
     const pal = PALETTES[paletteKey];
+    const shouldAnalyze = (frameCounter % ANALYZE_EVERY === 0);
+    frameCounter++;
 
     if (mode === 'glitch') {
       drawCover(fxCtx, OUT_W, OUT_H);
@@ -864,128 +869,143 @@ function loop() {
       }
 
       blobCountEl.textContent = audioToggle.checked ? 'GLITCH 3B' : 'GLITCH TOP';
-    } else {
-      drawCover(procCtx, PROC_W, PROC_H);
-      const imgData = procCtx.getImageData(0, 0, PROC_W, PROC_H);
-      const luma = getLumaArray(imgData);
-
-      if (mode === 'blob') {
+    } else if (mode === 'blob') {
+      // Solo analiza 1 de cada 3 frames (el resto reusa trackedBlobs)
+      if (shouldAnalyze) {
+        drawCover(procCtx, PROC_W, PROC_H);
+        const imgData = procCtx.getImageData(0, 0, PROC_W, PROC_H);
+        const luma = getLumaArray(imgData);
         const effThresh = Math.max(15, baseThresh - Math.round(b.low * 60));
         const { blobs, mask } = findBlobs(luma, effThresh, baseParam, invToggle.checked);
         updateTracking(blobs);
 
         if (showMask.checked) {
-          const out = procCtx.createImageData(PROC_W, PROC_H);
+          if (!lastMaskImgData) {
+            lastMaskImgData = procCtx.createImageData(PROC_W, PROC_H);
+          }
           const fgRgb = pal.rgb(255);
           for (let i = 0; i < mask.length; i++) {
             const on = mask[i];
-            out.data[i * 4] = on ? fgRgb[0] : 0;
-            out.data[i * 4 + 1] = on ? fgRgb[1] : 0;
-            out.data[i * 4 + 2] = on ? fgRgb[2] : 0;
-            out.data[i * 4 + 3] = 255;
+            lastMaskImgData.data[i * 4] = on ? fgRgb[0] : 0;
+            lastMaskImgData.data[i * 4 + 1] = on ? fgRgb[1] : 0;
+            lastMaskImgData.data[i * 4 + 2] = on ? fgRgb[2] : 0;
+            lastMaskImgData.data[i * 4 + 3] = 255;
           }
-          procCtx.putImageData(out, 0, 0);
-          ctx.imageSmoothingEnabled = false;
-          ctx.drawImage(procCanvas, 0, 0, OUT_W, OUT_H);
-        } else {
-          drawCover(ctx, OUT_W, OUT_H);
+          procCtx.putImageData(lastMaskImgData, 0, 0);
         }
+      }
 
-        // Estelas en UNA sola pasada por blob (mucho más rápido al grabar)
-        ctx.strokeStyle = `rgba(${pal.trailRgb}, 0.55)`;
-        ctx.lineWidth = 3 + b.mid * 4;
-        for (const bl of trackedBlobs) {
-          if (bl.trail.length > 1) {
-            ctx.beginPath();
-            ctx.moveTo(bl.trail[0].x * OUT_W, bl.trail[0].y * OUT_H);
-            for (let i = 1; i < bl.trail.length; i++) {
-              ctx.lineTo(bl.trail[i].x * OUT_W, bl.trail[i].y * OUT_H);
-            }
-            ctx.stroke();
-          }
-        }
+      if (showMask.checked && lastMaskImgData) {
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(procCanvas, 0, 0, OUT_W, OUT_H);
+      } else {
+        // El video se dibuja SIEMPRE en 1080x1920 completo
+        drawCover(ctx, OUT_W, OUT_H);
+      }
 
-        // PLEXUS solo entre blobs cercanos (evita la telaraña a un punto muerto)
-        if (showLines.checked && trackedBlobs.length > 1) {
-          ctx.strokeStyle = pal.line;
-          ctx.lineWidth = 2 + b.mid * 4;
+      // Estelas en UNA sola pasada por blob
+      ctx.strokeStyle = `rgba(${pal.trailRgb}, 0.55)`;
+      ctx.lineWidth = 3 + b.mid * 4;
+      for (const bl of trackedBlobs) {
+        if (bl.trail.length > 1) {
           ctx.beginPath();
-          for (let i = 0; i < trackedBlobs.length; i++) {
-            for (let j = i + 1; j < trackedBlobs.length; j++) {
-              const dist = Math.hypot(
-                trackedBlobs[i].cx - trackedBlobs[j].cx,
-                trackedBlobs[i].cy - trackedBlobs[j].cy
-              );
-              if (dist <= MAX_PLEXUS_DIST) {
-                ctx.moveTo(trackedBlobs[i].cx * OUT_W, trackedBlobs[i].cy * OUT_H);
-                ctx.lineTo(trackedBlobs[j].cx * OUT_W, trackedBlobs[j].cy * OUT_H);
-              }
-            }
+          ctx.moveTo(bl.trail[0].x * OUT_W, bl.trail[0].y * OUT_H);
+          for (let i = 1; i < bl.trail.length; i++) {
+            ctx.lineTo(bl.trail[i].x * OUT_W, bl.trail[i].y * OUT_H);
           }
           ctx.stroke();
         }
+      }
 
-        const jitter = audioToggle.checked ? (b.high * 8) : 0;
-        for (const bl of trackedBlobs) {
-          const bx = bl.x * OUT_W;
-          const by = bl.y * OUT_H;
-          const bw = bl.w * OUT_W;
-          const bh = bl.h * OUT_H;
-          ctx.strokeStyle = pal.fg;
-          ctx.lineWidth = 2.5 + b.low * 5;
-          ctx.strokeRect(bx, by, bw, bh);
-          ctx.fillStyle = pal.fg;
-          const jx = (Math.random() - 0.5) * jitter;
-          const jy = (Math.random() - 0.5) * jitter;
-          ctx.font = '26px monospace';
-          ctx.fillText(`ID ${bl.id}`, bx + jx, by - 10 + jy);
-          ctx.font = '18px monospace';
-          ctx.fillText(`${bl.cx.toFixed(2)}, ${bl.cy.toFixed(2)}`, bx + jx, by + bh + 22 + jy);
-        }
-        blobCountEl.textContent = `${String(trackedBlobs.length).padStart(2, '0')} BLOBS`;
-      } else if (mode === 'diff') {
-        const out = procCtx.createImageData(PROC_W, PROC_H);
-        const decay = Math.min(0.97, 0.75 + (baseParam / 350) + (b.low * 0.14));
-        const sens = Math.max(6, (baseThresh * 0.25) - (b.low * 18));
-
-        for (let i = 0; i < luma.length; i++) {
-          const diff = prevLuma ? Math.abs(luma[i] - prevLuma[i]) : 0;
-          const val = diff > sens ? 255 : 0;
-          trailBuffer[i] = Math.max(val, trailBuffer[i] * decay);
-          const v = trailBuffer[i];
-          const [r, g, blc] = v > 1 ? pal.rgb(v) : [0, 0, 0];
-          out.data[i * 4] = r;
-          out.data[i * 4 + 1] = g;
-          out.data[i * 4 + 2] = blc;
-          out.data[i * 4 + 3] = 255;
-        }
-        prevLuma = luma;
-        procCtx.putImageData(out, 0, 0);
-        ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(procCanvas, 0, 0, OUT_W, OUT_H);
-        blobCountEl.textContent = audioToggle.checked ? 'DIFF 3B' : 'DIFF TOP';
-      } else if (mode === 'ascii') {
-        ctx.fillStyle = '#000000';
-        ctx.fillRect(0, 0, OUT_W, OUT_H);
-        const chars = ' .:-=+*#%@';
-        const step = Math.max(5, Math.min(22, Math.round(baseParam / 4) + 5 + Math.round(b.mid * 7)));
-        const cellW = OUT_W / (PROC_W / (step / 2));
-        const cellH = cellW * 1.15;
-        ctx.fillStyle = pal.fg;
-        ctx.font = `${Math.round(cellH)}px monospace`;
-
-        for (let y = 0; y < OUT_H; y += cellH) {
-          for (let x = 0; x < OUT_W; x += cellW) {
-            const px = Math.min(PROC_W - 1, Math.floor((x / OUT_W) * PROC_W));
-            const py = Math.min(PROC_H - 1, Math.floor((y / OUT_H) * PROC_H));
-            const l = luma[py * PROC_W + px];
-            if (l > baseThresh * 0.25) {
-              const ci = Math.min(chars.length - 1, Math.floor((l / 255) * chars.length));
-              ctx.fillText(chars[ci], x, y);
+      // PLEXUS solo entre blobs cercanos
+      if (showLines.checked && trackedBlobs.length > 1) {
+        ctx.strokeStyle = pal.line;
+        ctx.lineWidth = 2 + b.mid * 4;
+        ctx.beginPath();
+        for (let i = 0; i < trackedBlobs.length; i++) {
+          for (let j = i + 1; j < trackedBlobs.length; j++) {
+            const dist = Math.hypot(
+              trackedBlobs[i].cx - trackedBlobs[j].cx,
+              trackedBlobs[i].cy - trackedBlobs[j].cy
+            );
+            if (dist <= MAX_PLEXUS_DIST) {
+              ctx.moveTo(trackedBlobs[i].cx * OUT_W, trackedBlobs[i].cy * OUT_H);
+              ctx.lineTo(trackedBlobs[j].cx * OUT_W, trackedBlobs[j].cy * OUT_H);
             }
           }
         }
-        blobCountEl.textContent = audioToggle.checked ? 'ASCII 3B' : 'ASCII MAT';
+        ctx.stroke();
+      }
+
+      const jitter = audioToggle.checked ? (b.high * 8) : 0;
+      for (const bl of trackedBlobs) {
+        const bx = bl.x * OUT_W;
+        const by = bl.y * OUT_H;
+        const bw = bl.w * OUT_W;
+        const bh = bl.h * OUT_H;
+        ctx.strokeStyle = pal.fg;
+        ctx.lineWidth = 2.5 + b.low * 5;
+        ctx.strokeRect(bx, by, bw, bh);
+        ctx.fillStyle = pal.fg;
+        const jx = (Math.random() - 0.5) * jitter;
+        const jy = (Math.random() - 0.5) * jitter;
+        ctx.font = '26px monospace';
+        ctx.fillText(`ID ${bl.id}`, bx + jx, by - 10 + jy);
+        ctx.font = '18px monospace';
+        ctx.fillText(`${bl.cx.toFixed(2)}, ${bl.cy.toFixed(2)}`, bx + jx, by + bh + 22 + jy);
+      }
+      blobCountEl.textContent = `${String(trackedBlobs.length).padStart(2, '0')} BLOBS`;
+    } else {
+      // DIFF y ASCII: también solo analizan 1 de cada 2 frames para aliviar el CPU
+      if (frameCounter % 2 === 0 || !prevLuma) {
+        drawCover(procCtx, PROC_W, PROC_H);
+        const imgData = procCtx.getImageData(0, 0, PROC_W, PROC_H);
+        const luma = getLumaArray(imgData);
+
+        if (mode === 'diff') {
+          const out = procCtx.createImageData(PROC_W, PROC_H);
+          const decay = Math.min(0.97, 0.75 + (baseParam / 350) + (b.low * 0.14));
+          const sens = Math.max(6, (baseThresh * 0.25) - (b.low * 18));
+
+          for (let i = 0; i < luma.length; i++) {
+            const diff = prevLuma ? Math.abs(luma[i] - prevLuma[i]) : 0;
+            const val = diff > sens ? 255 : 0;
+            trailBuffer[i] = Math.max(val, trailBuffer[i] * decay);
+            const v = trailBuffer[i];
+            const [r, g, blc] = v > 1 ? pal.rgb(v) : [0, 0, 0];
+            out.data[i * 4] = r;
+            out.data[i * 4 + 1] = g;
+            out.data[i * 4 + 2] = blc;
+            out.data[i * 4 + 3] = 255;
+          }
+          prevLuma = luma;
+          procCtx.putImageData(out, 0, 0);
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(procCanvas, 0, 0, OUT_W, OUT_H);
+          blobCountEl.textContent = audioToggle.checked ? 'DIFF 3B' : 'DIFF TOP';
+        } else if (mode === 'ascii') {
+          ctx.fillStyle = '#000000';
+          ctx.fillRect(0, 0, OUT_W, OUT_H);
+          const chars = ' .:-=+*#%@';
+          const step = Math.max(5, Math.min(22, Math.round(baseParam / 4) + 5 + Math.round(b.mid * 7)));
+          const cellW = OUT_W / (PROC_W / (step / 2));
+          const cellH = cellW * 1.15;
+          ctx.fillStyle = pal.fg;
+          ctx.font = `${Math.round(cellH)}px monospace`;
+
+          for (let y = 0; y < OUT_H; y += cellH) {
+            for (let x = 0; x < OUT_W; x += cellW) {
+              const px = Math.min(PROC_W - 1, Math.floor((x / OUT_W) * PROC_W));
+              const py = Math.min(PROC_H - 1, Math.floor((y / OUT_H) * PROC_H));
+              const l = luma[py * PROC_W + px];
+              if (l > baseThresh * 0.25) {
+                const ci = Math.min(chars.length - 1, Math.floor((l / 255) * chars.length));
+                ctx.fillText(chars[ci], x, y);
+              }
+            }
+          }
+          blobCountEl.textContent = audioToggle.checked ? 'ASCII 3B' : 'ASCII MAT';
+        }
       }
     }
 
