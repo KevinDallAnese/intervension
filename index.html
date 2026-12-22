@@ -70,13 +70,19 @@
       </div>
     </div>
 
-    <!-- Fila fija superior compacta y centrada (sin layout shift) -->
-    <div class="sub-toggles" id="blobSubToggles">
-      <label class="toggle toggle-sub" id="toggleLines"><input type="checkbox" id="showLines" checked><span>PLEXUS</span></label>
-      <label class="toggle toggle-sub" id="toggleMask"><input type="checkbox" id="showMask"><span>MASK</span></label>
+    <!-- Fila fija contextual (Opción A): sin saltos ni vacío negro -->
+    <div class="context-bar">
+      <div class="sub-toggles" id="blobSubToggles">
+        <label class="toggle toggle-sub" id="toggleLines"><input type="checkbox" id="showLines" checked><span>PLEXUS</span></label>
+        <label class="toggle toggle-sub" id="toggleMask"><input type="checkbox" id="showMask"><span>MASK</span></label>
+      </div>
+      <div class="mode-hint-bar" id="modeHintBar" hidden>
+        <span class="mode-hint-text" id="modeHintText">CLEAN · CÁMARA SIN FILTRO</span>
+        <button id="resetSlidersBtn" class="reset-btn" type="button">RESET</button>
+      </div>
     </div>
 
-    <!-- Fila fija global sin MIRR -->
+    <!-- Fila fija global -->
     <div class="toggles">
       <label class="toggle" id="toggleHud"><input type="checkbox" id="showHud" checked><span>HUD</span></label>
       <label class="toggle" id="toggleAudio"><input type="checkbox" id="audioToggle"><span>AUDIO</span></label>
@@ -94,11 +100,20 @@
       </button>
     </div>
 
-    <!-- Acciones re-jerarquizadas: REC en el centro como protagonista -->
+    <!-- Acciones: SNAP con ícono de obturador al lado de REC -->
     <div class="actions">
       <label class="btn-secondary file-label" for="videoInput">FILE</label>
       <input type="file" id="videoInput" accept="video/*" hidden>
-      <button id="snapBtn" class="btn-secondary" disabled>SNAP</button>
+      <button id="snapBtn" class="btn-secondary btn-icon" type="button" aria-label="Capturar frame (SNAP)" disabled>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9"></circle>
+          <circle cx="12" cy="12" r="3"></circle>
+          <line x1="12" y1="3" x2="12" y2="6"></line>
+          <line x1="12" y1="18" x2="12" y2="21"></line>
+          <line x1="3" y1="12" x2="6" y2="12"></line>
+          <line x1="18" y1="12" x2="21" y2="12"></line>
+        </svg>
+      </button>
       <button id="recBtn" class="btn-record" disabled>REC</button>
       <button id="switchBtn" class="btn-secondary">FLIP</button>
       <button id="camBtn" class="btn-primary">CAM</button>
