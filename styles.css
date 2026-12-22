@@ -37,7 +37,7 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 10px 14px;
+  padding: 9px 14px;
   background: var(--bg);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
@@ -132,7 +132,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 8px;
+  padding: 6px 8px;
   background: var(--bg);
 }
 
@@ -246,12 +246,12 @@ body {
   border-radius: 4px;
 }
 
-/* Panel inferior refinado */
+/* Panel inferior más compacto para darle protagonismo al visor */
 .panel {
   flex-shrink: 0;
   background: var(--surface);
   border-top: 1px solid var(--border);
-  padding: 10px 14px 14px;
+  padding: 9px 14px 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -261,7 +261,7 @@ body {
   display: none;
 }
 
-/* Selector de modos estilo segmented control */
+/* Selector de modos */
 .mode-strip {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -273,7 +273,7 @@ body {
 }
 
 .mode-btn {
-  padding: 7px 4px;
+  padding: 6px 4px;
   font-family: 'Cinzel', Georgia, serif;
   font-size: 10px;
   font-weight: 600;
@@ -291,11 +291,11 @@ body {
   color: #000000;
 }
 
-/* Sliders (mantienen altura fija en modo CLEAN para no mover nada) */
+/* Sliders */
 .sliders {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 0;
   transition: opacity 0.15s ease;
 }
 
@@ -311,7 +311,7 @@ body {
 }
 
 .control-row label {
-  width: 104px;
+  width: 98px;
   font-size: 10px;
   letter-spacing: 0.08em;
   color: var(--muted);
@@ -328,7 +328,7 @@ input[type="range"] {
   flex: 1;
   appearance: none;
   -webkit-appearance: none;
-  height: 28px;
+  height: 26px;
   background: transparent;
   outline: none;
   cursor: pointer;
@@ -347,28 +347,29 @@ input[type="range"]::-moz-range-track {
 input[type="range"]::-webkit-slider-thumb {
   appearance: none;
   -webkit-appearance: none;
-  width: 16px;
-  height: 16px;
-  margin-top: -7px;
+  width: 15px;
+  height: 15px;
+  margin-top: -6.5px;
   background: var(--accent);
   border: 1px solid #000;
   border-radius: 50%;
 }
 
 input[type="range"]::-moz-range-thumb {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
   background: var(--accent);
   border: 1px solid #000;
   border-radius: 50%;
 }
 
-/* Fila fija para sub-opciones de BLOB (reserva espacio sin mover los botones globales) */
+/* Sub-opciones de BLOB compactas y centradas (no saltan al cambiar modo) */
 .sub-toggles {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 6px;
-  height: 28px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
 }
 
 .sub-toggles.is-hidden {
@@ -376,10 +377,15 @@ input[type="range"]::-moz-range-thumb {
   pointer-events: none;
 }
 
-/* Fila fija de toggles globales */
+.toggle-sub {
+  min-width: 96px;
+  height: 24px;
+}
+
+/* Fila global sin MIRR: más aire para cada control */
 .toggles {
   display: grid;
-  grid-template-columns: repeat(5, 1fr) 32px;
+  grid-template-columns: repeat(3, 1fr) 1.2fr 34px;
   align-items: center;
   gap: 6px;
 }
@@ -389,8 +395,9 @@ input[type="range"]::-moz-range-thumb {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 28px;
-  padding: 0 4px;
+  gap: 6px;
+  height: 30px;
+  padding: 0 6px;
   border: 1px solid var(--border);
   border-radius: 999px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -405,11 +412,20 @@ input[type="range"]::-moz-range-thumb {
 .palette-btn {
   border-color: var(--border-hi);
   color: var(--accent);
+  background: var(--surface-2);
+}
+
+.palette-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ffffff;
+  flex-shrink: 0;
 }
 
 .icon-round-btn {
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
   border: 1px solid var(--border-hi);
   background: transparent;
@@ -444,10 +460,10 @@ input[type="range"]::-moz-range-thumb {
   background: rgba(201, 195, 184, 0.09);
 }
 
-/* Botones de acción jerarquizados */
+/* Acciones re-jerarquizadas: REC protagonista en el centro */
 .actions {
   display: grid;
-  grid-template-columns: 1.15fr 0.9fr 0.9fr 1.15fr 0.9fr;
+  grid-template-columns: 0.85fr 0.95fr 1.35fr 0.95fr 0.85fr;
   gap: 6px;
   padding-top: 2px;
 }
@@ -459,20 +475,26 @@ input[type="range"]::-moz-range-thumb {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 38px;
+  height: 40px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.12em;
   border-radius: 8px;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease, opacity 0.15s ease, border-color 0.15s ease;
 }
 
 .btn-primary {
+  background: var(--surface-2);
+  color: var(--accent);
+  border: 1px solid var(--border-hi);
+}
+
+.btn-primary.is-standby {
   background: var(--accent);
   color: #000000;
-  border: 1px solid var(--accent);
+  border-color: var(--accent);
 }
 
 .btn-secondary,
@@ -488,13 +510,15 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .btn-record {
-  background: rgba(201, 59, 59, 0.12);
-  color: #f08a8a;
-  border: 1px solid rgba(201, 59, 59, 0.55);
+  background: rgba(201, 59, 59, 0.18);
+  color: #ff9c9c;
+  border: 1.5px solid rgba(201, 59, 59, 0.8);
 }
 
 .btn-record:disabled {
   opacity: 0.3;
+  border-color: var(--border);
+  color: var(--muted);
   cursor: not-allowed;
 }
 
