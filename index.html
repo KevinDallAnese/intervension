@@ -42,7 +42,6 @@
         <span class="corner br"></span>
       </div>
 
-      <!-- Botón flotante de REC / STOP que aparece solo en modo HIDE -->
       <button id="floatingRecBtn" class="floating-rec-btn" type="button" aria-label="Grabar o detener" hidden>
         <span class="floating-rec-icon"></span>
       </button>
@@ -71,21 +70,23 @@
       </div>
     </div>
 
-    <!-- Fila fija superior: opciones exclusivas de BLOB (no hace saltar el layout) -->
+    <!-- Fila fija superior compacta y centrada (sin layout shift) -->
     <div class="sub-toggles" id="blobSubToggles">
-      <label class="toggle" id="toggleLines"><input type="checkbox" id="showLines" checked><span>PLEXUS</span></label>
-      <label class="toggle" id="toggleMask"><input type="checkbox" id="showMask"><span>MASK</span></label>
+      <label class="toggle toggle-sub" id="toggleLines"><input type="checkbox" id="showLines" checked><span>PLEXUS</span></label>
+      <label class="toggle toggle-sub" id="toggleMask"><input type="checkbox" id="showMask"><span>MASK</span></label>
     </div>
 
-    <!-- Fila fija global: nunca se mueve de lugar ni cambia de tamaño -->
+    <!-- Fila fija global sin MIRR -->
     <div class="toggles">
       <label class="toggle" id="toggleHud"><input type="checkbox" id="showHud" checked><span>HUD</span></label>
       <label class="toggle" id="toggleAudio"><input type="checkbox" id="audioToggle"><span>AUDIO</span></label>
       <label class="toggle" id="toggleUi"><input type="checkbox" id="uiToggle" checked><span>UI</span></label>
-      <label class="toggle" id="toggleMirror"><input type="checkbox" id="mirrorToggle"><span>MIRR</span></label>
-      <button id="paletteBtn" class="palette-btn" type="button">MONO</button>
+      <button id="paletteBtn" class="palette-btn" type="button" aria-label="Cambiar paleta">
+        <span class="palette-dot" id="paletteDot"></span>
+        <span id="paletteName">MONO</span>
+      </button>
       <button id="torchBtn" class="icon-round-btn" type="button" aria-label="Linterna" disabled>
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M9 18h6"></path>
           <path d="M10 22h4"></path>
           <path d="M12 2a7 7 0 0 0-4 12.74V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.26A7 7 0 0 0 12 2z"></path>
@@ -93,13 +94,14 @@
       </button>
     </div>
 
+    <!-- Acciones re-jerarquizadas: REC en el centro como protagonista -->
     <div class="actions">
-      <button id="camBtn" class="btn-primary">CAM</button>
-      <button id="switchBtn" class="btn-secondary">FLIP</button>
-      <button id="snapBtn" class="btn-secondary" disabled>SNAP</button>
-      <button id="recBtn" class="btn-record" disabled>REC</button>
       <label class="btn-secondary file-label" for="videoInput">FILE</label>
       <input type="file" id="videoInput" accept="video/*" hidden>
+      <button id="snapBtn" class="btn-secondary" disabled>SNAP</button>
+      <button id="recBtn" class="btn-record" disabled>REC</button>
+      <button id="switchBtn" class="btn-secondary">FLIP</button>
+      <button id="camBtn" class="btn-primary">CAM</button>
     </div>
   </section>
 
