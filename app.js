@@ -65,7 +65,9 @@ const errorMsg = document.getElementById('errorMsg');
 const playPauseBtn = document.getElementById('playPauseBtn');
 const collapseBtn = document.getElementById('collapseBtn');
 const controlPanel = document.getElementById('controlPanel');
+const floatingControls = document.getElementById('floatingControls');
 const floatingRecBtn = document.getElementById('floatingRecBtn');
+const floatingTorchBtn = document.getElementById('floatingTorchBtn');
 
 const modeBtns = document.querySelectorAll('.mode-btn');
 const slidersWrap = document.getElementById('slidersWrap');
@@ -202,8 +204,8 @@ let animationId = null;
 let frameCounter = 0;
 const ANALYZE_EVERY = 3;
 
-// Tracking optimizado + Estelas
-const MAX_TRAIL = 10;
+// Tracking optimizado + Estelas más cortas y sutiles
+const MAX_TRAIL = 4;
 const MAX_BLOBS = 8;
 const MAX_PLEXUS_DIST = 0.42;
 const MAX_BLOB_AREA = Math.floor(PROC_W * PROC_H * 0.22);
@@ -255,6 +257,11 @@ function drawRoundedRect(targetCtx, x, y, w, h, r) {
   }
 }
 
+function syncTorchUI() {
+  torchBtn.classList.toggle('is-active', torchOn);
+  floatingTorchBtn.classList.toggle('is-active', torchOn);
+}
+
 // Service Worker
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
@@ -267,8 +274,9 @@ collapseBtn.addEventListener('click', () => {
   const collapsed = controlPanel.classList.toggle('is-collapsed');
   collapseBtn.textContent = collapsed ? 'SHOW' : 'HIDE';
   collapseBtn.setAttribute('aria-expanded', String(!collapsed));
-  floatingRecBtn.hidden = !collapsed;
+  floatingControls.hidden = !collapsed;
   floatingRecBtn.disabled = recBtn.disabled;
+  floatingTorchBtn.disabled = torchBtn.disabled;
 });
 
 function applyModeConfig(nextMode) {
@@ -440,8 +448,9 @@ function stopStream() {
     currentStream = null;
   }
   torchOn = false;
-  torchBtn.classList.remove('is-active');
+  syncTorchUI();
   torchBtn.disabled = true;
+  floatingTorchBtn.disabled = true;
   if (animationId) {
     cancelAnimationFrame(animationId);
     animationId = null;
@@ -452,13 +461,16 @@ function checkTorchSupport(stream) {
   const track = stream.getVideoTracks()[0];
   if (!track || typeof track.getCapabilities !== 'function') {
     torchBtn.disabled = true;
+    floatingTorchBtn.disabled = true;
     return;
   }
   const caps = track.getCapabilities();
-  torchBtn.disabled = !caps.torch;
+  const unsupported = !caps.torch;
+  torchBtn.disabled = unsupported;
+  floatingTorchBtn.disabled = unsupported;
 }
 
-torchBtn.addEventListener('click', async () => {
+async function toggleTorch() {
   if (!currentStream) return;
   const track = currentStream.getVideoTracks()[0];
   if (!track) return;
@@ -466,11 +478,14 @@ torchBtn.addEventListener('click', async () => {
   try {
     await track.applyConstraints({ advanced: [{ torch: nextState }] });
     torchOn = nextState;
-    torchBtn.classList.toggle('is-active', torchOn);
+    syncTorchUI();
   } catch (err) {
     showError('No se pudo activar la linterna.');
   }
-});
+}
+
+torchBtn.addEventListener('click', toggleTorch);
+floatingTorchBtn.addEventListener('click', toggleTorch);
 
 async function startCamera() {
   hideError();
@@ -1069,8 +1084,9 @@ function loop() {
         if (isCyan) applyCyanotypeGrade(ctx);
       }
 
-      ctx.strokeStyle = `rgba(${pal.trailRgb}, 0.45)`;
-      ctx.lineWidth = 2 + b.mid * 3;
+      // Estela más sutil y corta para no ensuciar el interior de las cajas
+      ctx.strokeStyle = `rgba(${pal.trailRgb}, 0.22)`;
+      ctx.lineWidth = 1.5 + b.mid * 2;
       for (const bl of trackedBlobs) {
         if (bl.trail.length > 1) {
           ctx.beginPath();
@@ -1117,7 +1133,8 @@ function loop() {
         const label = `ID ${bl.id}`;
         ctx.font = '24px monospace';
         const tw = ctx.measureText(label).width;
-        const labelTop = Math.max(106, by - 32 + jy);
+        // Margen superior despejado para que no roce la barra superior
+        const labelTop = Math.max(118, by - 32 + jy);
         ctx.fillStyle = 'rgba(0, 0, 0, 0.68)';
         ctx.fillRect(bx + jx - 2, labelTop, tw + 10, 28);
         ctx.fillStyle = pal.fg;
