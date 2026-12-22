@@ -75,8 +75,8 @@ const MODE_CONFIG = {
   ascii: { p1: 'CUTOFF', p2: 'SCALE', usesBlobToggles: false }
 };
 
-// Paletas de color
-const PALETTE_KEYS = ['mono', 'term', 'heat', 'red'];
+// Paletas de color (incluye cianotipia CYAN)
+const PALETTE_KEYS = ['mono', 'term', 'heat', 'red', 'cyan'];
 const PALETTES = {
   mono: {
     name: 'MONO',
@@ -122,6 +122,24 @@ const PALETTES = {
     grid: 'rgba(255, 59, 59, 0.1)',
     trailRgb: '255, 59, 59',
     rgb: (v) => [v, v * 0.12, v * 0.12]
+  },
+  cyan: {
+    name: 'CYAN',
+    fg: '#d8f1ff',
+    line: 'rgba(166, 216, 255, 0.68)',
+    hud: 'rgba(130, 195, 255, 0.45)',
+    grid: 'rgba(130, 195, 255, 0.12)',
+    trailRgb: '166, 216, 255',
+    rgb: (v) => {
+      // Azul prusia: sombras profundas (9, 28, 66) -> medios (28, 98, 178) -> luces (216, 241, 255)
+      const t = v / 255;
+      if (t < 0.5) {
+        const k = t * 2;
+        return [9 + k * 19, 28 + k * 70, 66 + k * 112];
+      }
+      const k = (t - 0.5) * 2;
+      return [28 + k * 188, 98 + k * 143, 178 + k * 77];
+    }
   }
 };
 
@@ -191,7 +209,6 @@ function applyModeConfig(nextMode) {
   const cfg = MODE_CONFIG[nextMode];
   threshLabel.textContent = cfg.p1;
   areaLabel.textContent = cfg.p2;
-  // Oculta por completo los toggles que no aplican al modo activo
   toggleLines.classList.toggle('is-hidden', !cfg.usesBlobToggles);
   toggleMask.classList.toggle('is-hidden', !cfg.usesBlobToggles);
 }
@@ -553,6 +570,25 @@ function drawCover(targetCtx, targetW, targetH) {
   targetCtx.restore();
 }
 
+// Grade de cianotipia en GPU (solo cuando la paleta activa es CYAN)
+function applyCyanotypeGrade(targetCtx) {
+  targetCtx.save();
+  targetCtx.globalCompositeOperation = 'color';
+  targetCtx.fillStyle = '#1b5fa8';
+  targetCtx.fillRect(0, 0, OUT_W, OUT_H);
+
+  targetCtx.globalCompositeOperation = 'multiply';
+  const grad = targetCtx.createRadialGradient(
+    OUT_W * 0.5, OUT_H * 0.5, OUT_W * 0.18,
+    OUT_W * 0.5, OUT_H * 0.5, OUT_H * 0.62
+  );
+  grad.addColorStop(0, '#7ec4ff');
+  grad.addColorStop(1, '#07193b');
+  targetCtx.fillStyle = grad;
+  targetCtx.fillRect(0, 0, OUT_W, OUT_H);
+  targetCtx.restore();
+}
+
 function getLumaArray(imgData) {
   const d = imgData.data;
   const len = PROC_W * PROC_H;
@@ -826,7 +862,6 @@ function drawUiOverlay(targetCtx, baseThresh, baseParam, pal) {
   drawSliderRow(cfg.p1, baseThresh, 15, 245, py + 132);
   drawSliderRow(cfg.p2, baseParam, 2, 80, py + 188);
 
-  // Solo muestra los tags que aplican al modo actual
   const tags = cfg.usesBlobToggles
     ? [
         ['PLEXUS', showLines.checked],
@@ -865,6 +900,7 @@ function loop() {
 
     if (mode === 'glitch') {
       drawCover(fxCtx, OUT_W, OUT_H);
+      if (paletteKey === 'cyan') applyCyanotypeGrade(fxCtx);
       ctx.drawImage(fxCanvas, 0, 0, OUT_W, OUT_H);
 
       const audioBoost = audioToggle.checked ? b.low * 100 : 0;
@@ -926,6 +962,7 @@ function loop() {
         ctx.drawImage(procCanvas, 0, 0, OUT_W, OUT_H);
       } else {
         drawCover(ctx, OUT_W, OUT_H);
+        if (paletteKey === 'cyan') applyCyanotypeGrade(ctx);
       }
 
       ctx.strokeStyle = `rgba(${pal.trailRgb}, 0.55)`;
@@ -1006,7 +1043,7 @@ function loop() {
           ctx.drawImage(procCanvas, 0, 0, OUT_W, OUT_H);
           blobCountEl.textContent = audioToggle.checked ? 'DIFF 3B' : 'DIFF TOP';
         } else if (mode === 'ascii') {
-          ctx.fillStyle = '#000000';
+          ctx.fillStyle = paletteKey === 'cyan' ? '#07193b' : '#000000';
           ctx.fillRect(0, 0, OUT_W, OUT_H);
           const chars = ' .:-=+*#%@';
           const step = Math.max(5, Math.min(22, Math.round(baseParam / 4) + 5 + Math.round(b.mid * 7)));
