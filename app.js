@@ -70,9 +70,6 @@ const floatingRecBtn = document.getElementById('floatingRecBtn');
 const modeBtns = document.querySelectorAll('.mode-btn');
 const slidersWrap = document.getElementById('slidersWrap');
 const blobSubToggles = document.getElementById('blobSubToggles');
-const modeHintBar = document.getElementById('modeHintBar');
-const modeHintText = document.getElementById('modeHintText');
-const resetSlidersBtn = document.getElementById('resetSlidersBtn');
 const threshInput = document.getElementById('thresh');
 const minAreaInput = document.getElementById('minArea');
 const threshLabel = document.getElementById('threshLabel');
@@ -96,13 +93,13 @@ const snapBtn = document.getElementById('snapBtn');
 const recBtn = document.getElementById('recBtn');
 const videoInput = document.getElementById('videoInput');
 
-// Configuración central por modo (incluye hint y defaults para RESET)
+// Configuración central por modo
 const MODE_CONFIG = {
-  clean: { p1: 'THRESH', p2: 'MIN AREA', usesBlobToggles: false, hint: 'CLEAN · CÁMARA SIN FILTRO', d1: 150, d2: 12 },
-  blob: { p1: 'THRESH', p2: 'MIN AREA', usesBlobToggles: true, hint: '', d1: 150, d2: 12 },
-  glitch: { p1: 'FREQ', p2: 'SHIFT', usesBlobToggles: false, hint: 'GLITCH · CORTE Y DESFASE', d1: 120, d2: 18 },
-  diff: { p1: 'SENS', p2: 'DECAY', usesBlobToggles: false, hint: 'DIFF · ESTELA DE MOVIMIENTO', d1: 98, d2: 24 },
-  ascii: { p1: 'CUTOFF', p2: 'SCALE', usesBlobToggles: false, hint: 'ASCII · MATRIZ DE TEXTO', d1: 45, d2: 10 }
+  clean: { p1: 'THRESH', p2: 'MIN AREA', usesBlobToggles: false },
+  blob: { p1: 'THRESH', p2: 'MIN AREA', usesBlobToggles: true },
+  glitch: { p1: 'FREQ', p2: 'SHIFT', usesBlobToggles: false },
+  diff: { p1: 'SENS', p2: 'DECAY', usesBlobToggles: false },
+  ascii: { p1: 'CUTOFF', p2: 'SCALE', usesBlobToggles: false }
 };
 
 // Paletas de color
@@ -279,23 +276,8 @@ function applyModeConfig(nextMode) {
   threshLabel.textContent = cfg.p1;
   areaLabel.textContent = cfg.p2;
   blobSubToggles.hidden = !cfg.usesBlobToggles;
-  modeHintBar.hidden = cfg.usesBlobToggles;
-  if (!cfg.usesBlobToggles) {
-    modeHintText.textContent = cfg.hint;
-    resetSlidersBtn.hidden = nextMode === null;
-  }
   slidersWrap.classList.toggle('is-inactive', nextMode === null);
 }
-
-resetSlidersBtn.addEventListener('click', () => {
-  const cfg = MODE_CONFIG[mode || 'clean'];
-  threshInput.value = cfg.d1;
-  minAreaInput.value = cfg.d2;
-  threshVal.textContent = cfg.d1;
-  areaVal.textContent = cfg.d2;
-  updateSliderFill(threshInput);
-  updateSliderFill(minAreaInput);
-});
 
 paletteBtn.addEventListener('click', () => {
   paletteIdx = (paletteIdx + 1) % PALETTE_KEYS.length;
@@ -1135,7 +1117,6 @@ function loop() {
         const label = `ID ${bl.id}`;
         ctx.font = '24px monospace';
         const tw = ctx.measureText(label).width;
-        // Evita que el ID quede cortado detrás de la barra superior
         const labelTop = Math.max(106, by - 32 + jy);
         ctx.fillStyle = 'rgba(0, 0, 0, 0.68)';
         ctx.fillRect(bx + jx - 2, labelTop, tw + 10, 28);
