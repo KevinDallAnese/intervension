@@ -331,48 +331,41 @@ let tourIdx = 0;
 
 let tiltActive = false;
 let tiltRaf = null;
-const MAX_TILT = 7;
-const tiltTarget = { rx: 0, ry: 0, dofX: 50, dofY: 50, dofOp: 0 };
-const tiltCurr = { rx: 0, ry: 0, dofX: 50, dofY: 50, dofOp: 0 };
+const MAX_TILT = 14;
+const tiltTarget = { rx: 0, ry: 0 };
+const tiltCurr = { rx: 0, ry: 0 };
 
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 
-function updateTargetsFromNorm(nx, ny) {
-  tiltTarget.ry = nx * MAX_TILT;
-  tiltTarget.rx = -ny * MAX_TILT;
-  tiltTarget.dofX = 50 - nx * 65;
-  tiltTarget.dofY = 50 - ny * 65;
-  const mag = Math.min(1, Math.hypot(nx, ny));
-  tiltTarget.dofOp = mag > 0.12 ? mag * 0.65 : 0;
-}
-
 function handleDeviceOrientation(e) {
   if (!tiltActive || e.gamma === null || e.beta === null) return;
-  updateTargetsFromNorm(clamp(e.gamma / 30, -1, 1), clamp((e.beta - 45) / 30, -1, 1));
+  const nx = clamp(e.gamma / 22, -1, 1);
+  const ny = clamp((e.beta - 45) / 22, -1, 1);
+  tiltTarget.ry = nx * MAX_TILT;
+  tiltTarget.rx = -ny * MAX_TILT;
 }
 
 function handleTourPointerMove(e) {
   if (!tiltActive) return;
   const rect = tourBubble.getBoundingClientRect();
-  updateTargetsFromNorm(
-    clamp(((e.clientX - rect.left) / rect.width) * 2 - 1, -1, 1),
-    clamp(((e.clientY - rect.top) / rect.height) * 2 - 1, -1, 1)
-  );
+  const nx = clamp(((e.clientX - rect.left) / rect.width) * 2 - 1, -1, 1);
+  const ny = clamp(((e.clientY - rect.top) / rect.height) * 2 - 1, -1, 1);
+  tiltTarget.ry = nx * MAX_TILT;
+  tiltTarget.rx = -ny * MAX_TILT;
 }
 
 function handleTourPointerLeave() {
-  Object.assign(tiltTarget, { rx: 0, ry: 0, dofX: 50, dofY: 50, dofOp: 0 });
+  tiltTarget.rx = 0;
+  tiltTarget.ry = 0;
 }
 
 function tiltLoop() {
   if (!tiltActive) return;
-  for (const k in tiltCurr) tiltCurr[k] = lerp(tiltCurr[k], tiltTarget[k], 0.12);
+  tiltCurr.rx = lerp(tiltCurr.rx, tiltTarget.rx, 0.14);
+  tiltCurr.ry = lerp(tiltCurr.ry, tiltTarget.ry, 0.14);
   tourBubble.style.setProperty('--rx', `${tiltCurr.rx.toFixed(2)}deg`);
   tourBubble.style.setProperty('--ry', `${tiltCurr.ry.toFixed(2)}deg`);
-  tourBubble.style.setProperty('--dof-x', `${tiltCurr.dofX.toFixed(1)}%`);
-  tourBubble.style.setProperty('--dof-y', `${tiltCurr.dofY.toFixed(1)}%`);
-  tourBubble.style.setProperty('--dof-opacity', tiltCurr.dofOp.toFixed(2));
   tiltRaf = requestAnimationFrame(tiltLoop);
 }
 
@@ -415,8 +408,12 @@ function openTour() {
 
 tourSkipBtn.addEventListener('click', closeTour);
 tourNextBtn.addEventListener('click', () => {
-  if (tourIdx < TOUR_STEPS.length - 1) { tourIdx++; renderTourStep(); }
-  else closeTour();
+  if (tourIdx < TOUR_STEPS.length - 1) {
+    tourIdx++;
+    renderTourStep();
+  } else {
+    closeTour();
+  }
 });
 
 try {
