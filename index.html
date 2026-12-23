@@ -121,7 +121,7 @@
         <span id="paletteName">MONO</span>
       </button>
       <button id="torchBtn" class="icon-round-btn" type="button" aria-label="Linterna" disabled>
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M9 18h6"></path>
           <path d="M10 22h4"></path>
           <path d="M12 2a7 7 0 0 0-4 12.74V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.26A7 7 0 0 0 12 2z"></path>
@@ -149,14 +149,26 @@
     </div>
   </section>
 
-  <!-- Tour / Instructivo inicial (4 pasos, con casilla para no volver a mostrar) -->
+  <!-- Tour / Instructivo inicial (3D Tilt + Glare + Regla de 8px) -->
   <div class="tour-overlay" id="tourOverlay" hidden>
     <div class="tour-bubble" id="tourBubble" role="dialog" aria-modal="true" aria-labelledby="tourTitle">
-      <div class="tour-step" id="tourStep">1 / 4</div>
-      <h3 class="tour-title" id="tourTitle">Paletas por swipe</h3>
-      <p class="tour-text" id="tourText">Deslizá horizontalmente sobre el visor para cambiar de color en vivo.</p>
+      <div class="tour-glare" aria-hidden="true"></div>
+      <div class="tour-header">
+        <span class="tour-step" id="tourStep">01 / 04</span>
+        <div class="tour-bars" id="tourBars" aria-hidden="true">
+          <span class="tour-bar is-active"></span>
+          <span class="tour-bar"></span>
+          <span class="tour-bar"></span>
+          <span class="tour-bar"></span>
+        </div>
+      </div>
+      <div class="tour-body">
+        <h3 class="tour-title" id="tourTitle">Paletas por swipe</h3>
+        <p class="tour-text" id="tourText">Deslizá horizontalmente sobre el visor para cambiar de color en vivo.</p>
+      </div>
       <label class="tour-dont-show">
         <input type="checkbox" id="tourDontShow">
+        <span class="tour-check" aria-hidden="true"></span>
         <span>No volver a mostrar</span>
       </label>
       <div class="tour-actions">
