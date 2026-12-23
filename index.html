@@ -33,13 +33,19 @@
   </header>
 
   <main class="stage">
-    <div class="canvas-frame">
+    <div class="canvas-frame" id="canvasFrame">
       <canvas id="output"></canvas>
       <div class="hud-corners" aria-hidden="true">
         <span class="corner tl"></span>
         <span class="corner tr"></span>
         <span class="corner bl"></span>
         <span class="corner br"></span>
+      </div>
+
+      <!-- Toast temporal al cambiar paleta con swipe o botón -->
+      <div class="palette-toast" id="paletteToast" aria-live="polite">
+        <span class="palette-toast-dot" id="paletteToastDot"></span>
+        <span id="paletteToastName">MONO</span>
       </div>
 
       <!-- Controles flotantes en modo HIDE: REC + Flash -->
@@ -84,6 +90,7 @@
     <div class="sub-toggles" id="blobSubToggles">
       <label class="toggle toggle-sub" id="toggleLines"><input type="checkbox" id="showLines" checked><span>PLEXUS</span></label>
       <label class="toggle toggle-sub" id="toggleMask"><input type="checkbox" id="showMask"><span>MASK</span></label>
+      <label class="toggle toggle-sub" id="toggleEcho"><input type="checkbox" id="showEcho"><span>ECHO</span></label>
     </div>
 
     <!-- Fila fija global -->
