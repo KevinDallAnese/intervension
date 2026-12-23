@@ -149,12 +149,16 @@
     </div>
   </section>
 
-  <!-- Tour / Instructivo inicial (4 pasos, se puede omitir para siempre) -->
+  <!-- Tour / Instructivo inicial (4 pasos, con casilla para no volver a mostrar) -->
   <div class="tour-overlay" id="tourOverlay" hidden>
     <div class="tour-bubble" id="tourBubble" role="dialog" aria-modal="true" aria-labelledby="tourTitle">
       <div class="tour-step" id="tourStep">1 / 4</div>
-      <h3 class="tour-title" id="tourTitle">Paleta por gesto</h3>
+      <h3 class="tour-title" id="tourTitle">Paletas por swipe</h3>
       <p class="tour-text" id="tourText">Deslizá horizontalmente sobre el visor para cambiar de color en vivo.</p>
+      <label class="tour-dont-show">
+        <input type="checkbox" id="tourDontShow">
+        <span>No volver a mostrar</span>
+      </label>
       <div class="tour-actions">
         <button class="tour-skip" id="tourSkipBtn" type="button">SALTAR</button>
         <button class="tour-next" id="tourNextBtn" type="button">SIGUIENTE</button>
