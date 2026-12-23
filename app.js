@@ -72,6 +72,8 @@ const floatingTorchBtn = document.getElementById('floatingTorchBtn');
 const paletteToast = document.getElementById('paletteToast');
 const paletteToastDot = document.getElementById('paletteToastDot');
 const paletteToastName = document.getElementById('paletteToastName');
+const standbyHint = document.getElementById('standbyHint');
+const standbyDot = document.getElementById('standbyDot');
 
 const modeBtns = document.querySelectorAll('.mode-btn');
 const slidersWrap = document.getElementById('slidersWrap');
@@ -198,6 +200,29 @@ let paletteKey = PALETTE_KEYS[paletteIdx];
 let toastTimer = null;
 rebuildPaletteLut(PALETTES[paletteKey]);
 paletteDot.style.background = PALETTES[paletteKey].fg;
+standbyDot.style.background = PALETTES[paletteKey].fg;
+
+let mode = 'blob';
+let facingMode = 'environment';
+let currentStream = null;
+let torchOn = false;
+let isFileSource = false;
+let animationId = null;
+
+// Control de tasa de análisis
+let frameCounter = 0;
+const ANALYZE_EVERY = 3;
+
+// Tracking optimizado + Estelas sutiles + ECHO mejorado
+const MAX_TRAIL = 4;
+const MAX_BLOBS = 8;
+const MAX_PLEXUS_DIST = 0.42;
+const MAX_BLOB_AREA = Math.floor(PROC_W * PROC_H * 0.22);
+const ECHO_MAX_DIM = 260;
+const ECHO_MAX_VIEW_AREA = 0.35; // no dibujar ECHO en cajas que ocupen más del 35% del visor
+let nextId = 1;
+let trackedBlobs = [];
+let lastMaskImgData = null;
 
 function setPaletteByStep(step) {
   const total = PALETTE_KEYS.length;
@@ -206,7 +231,13 @@ function setPaletteByStep(step) {
   const pal = PALETTES[paletteKey];
   paletteName.textContent = pal.name;
   paletteDot.style.background = pal.fg;
+  standbyDot.style.background = pal.fg;
   rebuildPaletteLut(pal);
+
+  // Al cambiar paleta, limpiar snapshots previos de ECHO para que se recapturen en el color nuevo
+  for (const tb of trackedBlobs) {
+    tb.snap = null;
+  }
 
   paletteToastName.textContent = pal.name;
   paletteToastDot.style.background = pal.fg;
@@ -245,27 +276,6 @@ canvasFrame.addEventListener('touchend', (e) => {
     setPaletteByStep(dx < 0 ? 1 : -1);
   }
 }, { passive: true });
-
-let mode = 'blob';
-let facingMode = 'environment';
-let currentStream = null;
-let torchOn = false;
-let isFileSource = false;
-let animationId = null;
-
-// Control de tasa de análisis
-let frameCounter = 0;
-const ANALYZE_EVERY = 3;
-
-// Tracking optimizado + Estelas más cortas y sutiles
-const MAX_TRAIL = 4;
-const MAX_BLOBS = 8;
-const MAX_PLEXUS_DIST = 0.42;
-const MAX_BLOB_AREA = Math.floor(PROC_W * PROC_H * 0.22);
-const ECHO_MAX_DIM = 160;
-let nextId = 1;
-let trackedBlobs = [];
-let lastMaskImgData = null;
 
 // Frame diff
 let prevLuma = null;
@@ -309,6 +319,25 @@ function drawRoundedRect(targetCtx, x, y, w, h, r) {
     targetCtx.beginPath();
     targetCtx.rect(x, y, w, h);
   }
+}
+
+// Dibuja un canvas dentro de un rectángulo manteniendo proporción (cover centrado)
+function drawImageCover(targetCtx, img, dx, dy, dw, dh) {
+  const iw = img.width;
+  const ih = img.height;
+  if (!iw || !ih || dw <= 0 || dh <= 0) return;
+  const imgRatio = iw / ih;
+  const dstRatio = dw / dh;
+  let sx = 0, sy = 0, sw = iw, sh = ih;
+
+  if (imgRatio > dstRatio) {
+    sw = ih * dstRatio;
+    sx = (iw - sw) / 2;
+  } else {
+    sh = iw / dstRatio;
+    sy = (ih - sh) / 2;
+  }
+  targetCtx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
 }
 
 function syncTorchUI() {
@@ -563,6 +592,7 @@ async function startCamera() {
     video.srcObject = stream;
     await video.play();
     checkTorchSupport(stream);
+    standbyHint.hidden = true;
     statusText.textContent = 'LIVE';
     camBtn.classList.remove('is-standby');
     recBtn.disabled = false;
@@ -595,6 +625,7 @@ videoInput.addEventListener('change', (e) => {
   video.src = URL.createObjectURL(file);
   video.onloadedmetadata = () => {
     video.play();
+    standbyHint.hidden = true;
     statusText.textContent = 'FILE';
     camBtn.classList.remove('is-standby');
     recBtn.disabled = false;
@@ -1199,11 +1230,11 @@ function loop() {
         const bw = bl.w * OUT_W;
         const bh = bl.h * OUT_H;
 
-        // Frame congelado dentro de la caja (ECHO)
-        if (useEcho && bl.snap) {
+        // Frame congelado proporcional dentro de la caja (ECHO), evitando cajas gigantes
+        if (useEcho && bl.snap && bl.w * bl.h <= ECHO_MAX_VIEW_AREA) {
           ctx.save();
           ctx.globalAlpha = 0.88;
-          ctx.drawImage(bl.snap, bx, by, bw, bh);
+          drawImageCover(ctx, bl.snap, bx, by, bw, bh);
           ctx.restore();
         }
 
