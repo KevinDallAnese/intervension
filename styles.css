@@ -235,6 +235,89 @@ body {
   background: #ffffff;
 }
 
+/* Controles de Zoom en el visor */
+.zoom-wrap {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  z-index: 4;
+}
+
+.zoom-wrap.is-lifted {
+  bottom: 88px;
+}
+
+.zoom-wrap[hidden] {
+  display: none;
+}
+
+.zoom-wheel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.78);
+  border: 1px solid var(--border-hi);
+  backdrop-filter: blur(8px);
+}
+
+.zoom-wheel[hidden] {
+  display: none;
+}
+
+.zoom-wheel-val {
+  font-size: 10px;
+  color: var(--accent);
+  min-width: 28px;
+  text-align: center;
+}
+
+.zoom-wheel input[type="range"] {
+  width: 120px;
+  height: 18px;
+}
+
+.zoom-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(6px);
+}
+
+.zoom-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: rgba(232, 230, 225, 0.75);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+
+.zoom-btn.is-active {
+  background: var(--accent);
+  color: #000000;
+  transform: scale(1.06);
+}
+
+.zoom-btn[hidden] {
+  display: none;
+}
+
 /* Controles flotantes en modo HIDE: REC centrado + Flash a la derecha */
 .floating-controls {
   position: absolute;
@@ -476,7 +559,7 @@ input[type="range"]::-moz-range-thumb {
   border-radius: 50%;
 }
 
-/* Sub-opciones de BLOB (PLEXUS / MASK / ECHO) */
+/* Sub-opciones de BLOB (PLEXUS / ECHO) */
 .sub-toggles {
   display: flex;
   justify-content: center;
@@ -489,7 +572,7 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .toggle-sub {
-  min-width: 82px;
+  min-width: 96px;
   height: 24px;
 }
 
@@ -642,4 +725,83 @@ input[type="range"]::-moz-range-thumb {
   background: var(--rec);
   border-color: var(--rec);
   color: #ffffff;
+}
+
+/* Tour / Instructivo inicial */
+.tour-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.62);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  z-index: 40;
+}
+
+.tour-overlay[hidden] {
+  display: none;
+}
+
+.tour-bubble {
+  width: 100%;
+  max-width: 290px;
+  background: #0e0e0e;
+  border: 1px solid var(--border-hi);
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.65);
+}
+
+.tour-step {
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  color: var(--muted);
+}
+
+.tour-title {
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 13px;
+  letter-spacing: 0.1em;
+  color: var(--accent);
+}
+
+.tour-text {
+  font-size: 11px;
+  line-height: 1.45;
+  color: #d6d3cd;
+}
+
+.tour-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 6px;
+  gap: 10px;
+}
+
+.tour-skip,
+.tour-next {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+  border-radius: 999px;
+  padding: 7px 14px;
+}
+
+.tour-skip {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+
+.tour-next {
+  background: var(--accent);
+  color: #000000;
+  border: none;
+  font-weight: 600;
 }
