@@ -678,13 +678,13 @@ input[type="range"]::-moz-range-thumb {
   z-index: 40;
 }
 
+.tour-overlay[hidden] {
+  display: none;
+}
+
 .tour-bubble {
   --rx: 0deg;
   --ry: 0deg;
-  --dof-x: 50%;
-  --dof-y: 50%;
-  --dof-opacity: 0;
-  position: relative;
   width: 100%;
   max-width: 304px;
   padding: var(--s3);
@@ -693,41 +693,10 @@ input[type="range"]::-moz-range-thumb {
   display: flex;
   flex-direction: column;
   gap: var(--s2);
-  overflow: hidden;
   transform-style: preserve-3d;
   transform: rotateX(var(--rx)) rotateY(var(--ry));
   will-change: transform;
   box-shadow: 0 24px 56px rgba(0, 0, 0, 0.85);
-}
-
-.tour-dof {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 2;
-  backdrop-filter: blur(1.5px);
-  -webkit-backdrop-filter: blur(1.5px);
-  opacity: var(--dof-opacity);
-  -webkit-mask-image: radial-gradient(
-    96px circle at var(--dof-x) var(--dof-y),
-    rgba(0, 0, 0, 0.9) 0%,
-    rgba(0, 0, 0, 0.25) 45%,
-    transparent 75%
-  );
-  mask-image: radial-gradient(
-    96px circle at var(--dof-x) var(--dof-y),
-    rgba(0, 0, 0, 0.9) 0%,
-    rgba(0, 0, 0, 0.25) 45%,
-    transparent 75%
-  );
-}
-
-.tour-header,
-.tour-body,
-.tour-dont-show,
-.tour-actions {
-  position: relative;
-  z-index: 1;
 }
 
 .tour-step {
@@ -757,6 +726,7 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .tour-dont-show {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: var(--s1);
@@ -829,4 +799,18 @@ input[type="range"]::-moz-range-thumb {
   color: #000000;
   font-weight: 600;
   border-radius: 4px;
+}
+
+/* Mantiene prioridad sobre cualquier display: flex/inline-flex */
+.standby-hint[hidden],
+.zoom-wrap[hidden],
+.zoom-wheel[hidden],
+.zoom-btn[hidden],
+.floating-controls[hidden],
+.sub-toggles[hidden],
+.play-pause-btn[hidden],
+.rec-dot[hidden],
+.brand-timer[hidden],
+.error-banner[hidden] {
+  display: none;
 }
