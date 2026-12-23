@@ -89,6 +89,7 @@ const tourOverlay = document.getElementById('tourOverlay');
 const tourStepEl = document.getElementById('tourStep');
 const tourTitleEl = document.getElementById('tourTitle');
 const tourTextEl = document.getElementById('tourText');
+const tourDontShow = document.getElementById('tourDontShow');
 const tourSkipBtn = document.getElementById('tourSkipBtn');
 const tourNextBtn = document.getElementById('tourNextBtn');
 
@@ -233,13 +234,25 @@ let usingWideLens = false;
 let zoomHoldTimer = null;
 let zoomWheelHideTimer = null;
 
+function formatZoomLabel(val) {
+  return Number.isInteger(val) ? `${val}x` : `${val.toFixed(1)}x`;
+}
+
 function updateZoomButtonsUI() {
+  const exactLabel = formatZoomLabel(zoomLevel);
   zoomWheelVal.textContent = `${zoomLevel.toFixed(1)}x`;
   zoomRange.value = String(zoomLevel);
   updateSliderFill(zoomRange);
+
+  const isOneActive = !usingWideLens && zoomLevel < 2;
+  const isTwoActive = !usingWideLens && zoomLevel >= 2;
+
   zoom05Btn.classList.toggle('is-active', usingWideLens);
-  zoom1Btn.classList.toggle('is-active', !usingWideLens && zoomLevel < 1.5);
-  zoom2Btn.classList.toggle('is-active', !usingWideLens && zoomLevel >= 1.5);
+  zoom1Btn.classList.toggle('is-active', isOneActive);
+  zoom2Btn.classList.toggle('is-active', isTwoActive);
+
+  zoom1Btn.textContent = isOneActive ? exactLabel : '1';
+  zoom2Btn.textContent = isTwoActive ? exactLabel : '2';
 }
 
 function showZoomWheel() {
@@ -392,7 +405,7 @@ canvasFrame.addEventListener('touchend', (e) => {
   }
 }, { passive: true });
 
-// Tour / Instructivo inicial (localStorage)
+// Tour / Instructivo inicial (solo guarda en localStorage si se marca "No volver a mostrar")
 const TOUR_KEY = 'dd_filter_tour_done';
 const TOUR_STEPS = [
   {
@@ -422,20 +435,22 @@ function renderTourStep() {
   tourNextBtn.textContent = tourIdx === TOUR_STEPS.length - 1 ? 'LISTO' : 'SIGUIENTE';
 }
 
-function closeTourForever() {
-  try {
-    localStorage.setItem(TOUR_KEY, '1');
-  } catch (e) {}
+function closeTour() {
+  if (tourDontShow.checked) {
+    try {
+      localStorage.setItem(TOUR_KEY, '1');
+    } catch (e) {}
+  }
   tourOverlay.hidden = true;
 }
 
-tourSkipBtn.addEventListener('click', closeTourForever);
+tourSkipBtn.addEventListener('click', closeTour);
 tourNextBtn.addEventListener('click', () => {
   if (tourIdx < TOUR_STEPS.length - 1) {
     tourIdx++;
     renderTourStep();
   } else {
-    closeTourForever();
+    closeTour();
   }
 });
 
@@ -926,7 +941,7 @@ function drawCover(targetCtx, targetW, targetH) {
     sy = (vh - sh) / 2;
   }
 
-  // Zoom digital centrado cuando no se usa el archivo o lente 0.5x
+  // Zoom digital centrado cuando no se usa archivo o lente 0.5x
   if (!isFileSource && zoomLevel > 1) {
     const zsw = sw / zoomLevel;
     const zsh = sh / zoomLevel;
