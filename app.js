@@ -405,8 +405,8 @@ canvasFrame.addEventListener('touchend', (e) => {
   }
 }, { passive: true });
 
-// Tour / Instructivo inicial (solo guarda en localStorage si se marca "No volver a mostrar")
-const TOUR_KEY = 'dd_filter_tour_done';
+// Tour / Instructivo inicial (clave v2 para ignorar el bloqueo viejo de localStorage)
+const TOUR_KEY = 'dd_filter_tour_skip_v2';
 const TOUR_STEPS = [
   {
     title: 'Paletas por swipe',
@@ -429,37 +429,66 @@ let tourIdx = 0;
 
 function renderTourStep() {
   const s = TOUR_STEPS[tourIdx];
-  tourStepEl.textContent = `${tourIdx + 1} / ${TOUR_STEPS.length}`;
-  tourTitleEl.textContent = s.title;
-  tourTextEl.textContent = s.text;
-  tourNextBtn.textContent = tourIdx === TOUR_STEPS.length - 1 ? 'LISTO' : 'SIGUIENTE';
+  if (!s) return;
+  if (tourStepEl) tourStepEl.textContent = `${tourIdx + 1} / ${TOUR_STEPS.length}`;
+  if (tourTitleEl) tourTitleEl.textContent = s.title;
+  if (tourTextEl) tourTextEl.textContent = s.text;
+  if (tourNextBtn) {
+    tourNextBtn.textContent = tourIdx === TOUR_STEPS.length - 1 ? 'LISTO' : 'SIGUIENTE';
+  }
 }
 
 function closeTour() {
-  if (tourDontShow.checked) {
+  if (tourDontShow && tourDontShow.checked) {
     try {
       localStorage.setItem(TOUR_KEY, '1');
     } catch (e) {}
   }
-  tourOverlay.hidden = true;
+  if (tourOverlay) {
+    tourOverlay.hidden = true;
+    tourOverlay.style.display = 'none';
+  }
 }
 
-tourSkipBtn.addEventListener('click', closeTour);
-tourNextBtn.addEventListener('click', () => {
-  if (tourIdx < TOUR_STEPS.length - 1) {
-    tourIdx++;
-    renderTourStep();
-  } else {
-    closeTour();
+function openTour() {
+  if (!tourOverlay) return;
+  tourIdx = 0;
+  if (tourDontShow) tourDontShow.checked = false;
+  renderTourStep();
+  tourOverlay.hidden = false;
+  tourOverlay.style.display = 'flex';
+}
+
+function shouldSkipTour() {
+  try {
+    return localStorage.getItem(TOUR_KEY) === '1';
+  } catch (e) {
+    return false;
   }
-});
+}
+
+if (tourSkipBtn) {
+  tourSkipBtn.addEventListener('click', closeTour);
+}
+
+if (tourNextBtn) {
+  tourNextBtn.addEventListener('click', () => {
+    if (tourIdx < TOUR_STEPS.length - 1) {
+      tourIdx++;
+      renderTourStep();
+    } else {
+      closeTour();
+    }
+  });
+}
 
 try {
-  if (!localStorage.getItem(TOUR_KEY)) {
-    renderTourStep();
-    tourOverlay.hidden = false;
-  }
+  localStorage.removeItem('dd_filter_tour_done');
 } catch (e) {}
+
+if (!shouldSkipTour()) {
+  openTour();
+}
 
 // Frame diff
 let prevLuma = null;
