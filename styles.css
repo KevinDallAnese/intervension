@@ -295,9 +295,11 @@ body {
 }
 
 .zoom-btn {
-  width: 30px;
+  min-width: 30px;
+  width: auto;
   height: 30px;
-  border-radius: 50%;
+  padding: 0 7px;
+  border-radius: 999px;
   border: none;
   background: transparent;
   color: rgba(232, 230, 225, 0.75);
@@ -731,7 +733,9 @@ input[type="range"]::-moz-range-thumb {
 .tour-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.62);
+  background: rgba(0, 0, 0, 0.52);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -773,6 +777,24 @@ input[type="range"]::-moz-range-thumb {
   font-size: 11px;
   line-height: 1.45;
   color: #d6d3cd;
+}
+
+.tour-dont-show {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.tour-dont-show input {
+  accent-color: var(--accent);
+  width: 13px;
+  height: 13px;
+  cursor: pointer;
 }
 
 .tour-actions {
