@@ -1,6 +1,7 @@
 const video = document.getElementById('video');
 const canvas = document.getElementById('output');
 const ctx = canvas.getContext('2d');
+const canvasFrame = document.getElementById('canvasFrame');
 
 // Salida en Full HD vertical 9:16
 const OUT_W = 1080;
@@ -22,7 +23,7 @@ procCanvas.width = PROC_W;
 procCanvas.height = PROC_H;
 const procCtx = procCanvas.getContext('2d', { willReadFrequently: true });
 
-// Buffer auxiliar para GLITCH
+// Buffer auxiliar para GLITCH y captura limpia de ECHO
 const fxCanvas = document.createElement('canvas');
 fxCanvas.width = OUT_W;
 fxCanvas.height = OUT_H;
@@ -68,6 +69,9 @@ const controlPanel = document.getElementById('controlPanel');
 const floatingControls = document.getElementById('floatingControls');
 const floatingRecBtn = document.getElementById('floatingRecBtn');
 const floatingTorchBtn = document.getElementById('floatingTorchBtn');
+const paletteToast = document.getElementById('paletteToast');
+const paletteToastDot = document.getElementById('paletteToastDot');
+const paletteToastName = document.getElementById('paletteToastName');
 
 const modeBtns = document.querySelectorAll('.mode-btn');
 const slidersWrap = document.getElementById('slidersWrap');
@@ -82,6 +86,7 @@ const areaVal = document.getElementById('areaVal');
 const showLines = document.getElementById('showLines');
 const showHud = document.getElementById('showHud');
 const showMask = document.getElementById('showMask');
+const showEcho = document.getElementById('showEcho');
 const audioToggle = document.getElementById('audioToggle');
 const uiToggle = document.getElementById('uiToggle');
 const torchBtn = document.getElementById('torchBtn');
@@ -190,8 +195,56 @@ function rebuildPaletteLut(pal) {
 
 let paletteIdx = 0;
 let paletteKey = PALETTE_KEYS[paletteIdx];
+let toastTimer = null;
 rebuildPaletteLut(PALETTES[paletteKey]);
 paletteDot.style.background = PALETTES[paletteKey].fg;
+
+function setPaletteByStep(step) {
+  const total = PALETTE_KEYS.length;
+  paletteIdx = (paletteIdx + step + total) % total;
+  paletteKey = PALETTE_KEYS[paletteIdx];
+  const pal = PALETTES[paletteKey];
+  paletteName.textContent = pal.name;
+  paletteDot.style.background = pal.fg;
+  rebuildPaletteLut(pal);
+
+  paletteToastName.textContent = pal.name;
+  paletteToastDot.style.background = pal.fg;
+  paletteToast.classList.add('is-visible');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    paletteToast.classList.remove('is-visible');
+  }, 850);
+}
+
+// Swipe horizontal en el visor para cambiar paletas
+let touchStartX = null;
+let touchStartY = null;
+const SWIPE_THRESHOLD = 48;
+
+canvasFrame.addEventListener('touchstart', (e) => {
+  if (e.target.closest('#floatingControls') || e.target.closest('#playPauseBtn')) {
+    touchStartX = null;
+    touchStartY = null;
+    return;
+  }
+  const t = e.touches[0];
+  touchStartX = t.clientX;
+  touchStartY = t.clientY;
+}, { passive: true });
+
+canvasFrame.addEventListener('touchend', (e) => {
+  if (touchStartX === null || touchStartY === null) return;
+  const t = e.changedTouches[0];
+  const dx = t.clientX - touchStartX;
+  const dy = t.clientY - touchStartY;
+  touchStartX = null;
+  touchStartY = null;
+
+  if (Math.abs(dx) >= SWIPE_THRESHOLD && Math.abs(dx) > Math.abs(dy) * 1.3) {
+    setPaletteByStep(dx < 0 ? 1 : -1);
+  }
+}, { passive: true });
 
 let mode = 'blob';
 let facingMode = 'environment';
@@ -209,6 +262,7 @@ const MAX_TRAIL = 4;
 const MAX_BLOBS = 8;
 const MAX_PLEXUS_DIST = 0.42;
 const MAX_BLOB_AREA = Math.floor(PROC_W * PROC_H * 0.22);
+const ECHO_MAX_DIM = 160;
 let nextId = 1;
 let trackedBlobs = [];
 let lastMaskImgData = null;
@@ -288,12 +342,7 @@ function applyModeConfig(nextMode) {
 }
 
 paletteBtn.addEventListener('click', () => {
-  paletteIdx = (paletteIdx + 1) % PALETTE_KEYS.length;
-  paletteKey = PALETTE_KEYS[paletteIdx];
-  const pal = PALETTES[paletteKey];
-  paletteName.textContent = pal.name;
-  paletteDot.style.background = pal.fg;
-  rebuildPaletteLut(pal);
+  setPaletteByStep(1);
 });
 
 function formatTime(ms) {
@@ -682,6 +731,20 @@ function applyCyanotypeGrade(targetCtx) {
   targetCtx.restore();
 }
 
+function captureBlobEcho(det, sourceCanvas) {
+  const sx = Math.max(0, Math.floor(det.x * OUT_W));
+  const sy = Math.max(0, Math.floor(det.y * OUT_H));
+  const sw = Math.max(8, Math.min(OUT_W - sx, Math.floor(det.w * OUT_W)));
+  const sh = Math.max(8, Math.min(OUT_H - sy, Math.floor(det.h * OUT_H)));
+  const scale = Math.min(1, ECHO_MAX_DIM / Math.max(sw, sh));
+  const snap = document.createElement('canvas');
+  snap.width = Math.max(4, Math.round(sw * scale));
+  snap.height = Math.max(4, Math.round(sh * scale));
+  const sCtx = snap.getContext('2d');
+  sCtx.drawImage(sourceCanvas, sx, sy, sw, sh, 0, 0, snap.width, snap.height);
+  return snap;
+}
+
 function getLumaArray(imgData) {
   const d = imgData.data;
   const len = PROC_W * PROC_H;
@@ -758,7 +821,7 @@ function findBlobs(luma, threshold, minArea) {
   return { blobs, mask };
 }
 
-function updateTracking(detections) {
+function updateTracking(detections, echoSourceCanvas) {
   const maxDist = 0.18;
   const matched = new Set();
 
@@ -780,6 +843,9 @@ function updateTracking(detections) {
       tb.trail.push({ x: det.cx, y: det.cy });
       if (tb.trail.length > MAX_TRAIL) tb.trail.shift();
       tb.lost = 0;
+      if (echoSourceCanvas && !tb.snap) {
+        tb.snap = captureBlobEcho(det, echoSourceCanvas);
+      }
       matched.add(bestIdx);
     } else {
       tb.lost++;
@@ -794,7 +860,8 @@ function updateTracking(detections) {
         id: nextId++,
         ...det,
         trail: [{ x: det.cx, y: det.cy }],
-        lost: 0
+        lost: 0,
+        snap: echoSourceCanvas ? captureBlobEcho(det, echoSourceCanvas) : null
       });
     }
   }
@@ -978,8 +1045,9 @@ function drawUiOverlay(targetCtx, baseThresh, baseParam, pal) {
   const tags = cfg.usesBlobToggles
     ? [
         ['PLEXUS', showLines.checked],
-        ['HUD', showHud.checked],
         ['MASK', showMask.checked],
+        ['ECHO', showEcho.checked],
+        ['HUD', showHud.checked],
         ['AUDIO', audioToggle.checked]
       ]
     : [
@@ -988,7 +1056,7 @@ function drawUiOverlay(targetCtx, baseThresh, baseParam, pal) {
       ];
   const tagW = (OUT_W - 72 - gap * (tags.length - 1)) / tags.length;
   const tagY = py + 216;
-  targetCtx.font = '600 20px monospace';
+  targetCtx.font = '600 18px monospace';
   targetCtx.textAlign = 'center';
   tags.forEach(([label, on], idx) => {
     const tx = 36 + idx * (tagW + gap);
@@ -997,7 +1065,7 @@ function drawUiOverlay(targetCtx, baseThresh, baseParam, pal) {
     targetCtx.lineWidth = 2;
     targetCtx.stroke();
     targetCtx.fillStyle = on ? accent : '#6e6e6e';
-    targetCtx.fillText(label, tx + tagW / 2, tagY + 29);
+    targetCtx.fillText(label, tx + tagW / 2, tagY + 28);
   });
 
   targetCtx.restore();
@@ -1052,13 +1120,19 @@ function loop() {
 
       blobCountEl.textContent = audioToggle.checked ? 'GLITCH 3B' : 'GLITCH TOP';
     } else if (mode === 'blob') {
+      const useEcho = showEcho.checked;
       if (shouldAnalyze) {
         drawCover(procCtx, PROC_W, PROC_H);
         const imgData = procCtx.getImageData(0, 0, PROC_W, PROC_H);
         const luma = getLumaArray(imgData);
         const effThresh = Math.max(15, baseThresh - Math.round(b.low * 60));
         const { blobs, mask } = findBlobs(luma, effThresh, baseParam);
-        updateTracking(blobs);
+
+        if (useEcho) {
+          drawCover(fxCtx, OUT_W, OUT_H);
+          if (isCyan) applyCyanotypeGrade(fxCtx);
+        }
+        updateTracking(blobs, useEcho ? fxCanvas : null);
 
         if (showMask.checked) {
           if (!lastMaskImgData) {
@@ -1084,7 +1158,7 @@ function loop() {
         if (isCyan) applyCyanotypeGrade(ctx);
       }
 
-      // Estela más sutil y corta para no ensuciar el interior de las cajas
+      // Estela sutil y corta
       ctx.strokeStyle = `rgba(${pal.trailRgb}, 0.22)`;
       ctx.lineWidth = 1.5 + b.mid * 2;
       for (const bl of trackedBlobs) {
@@ -1124,6 +1198,15 @@ function loop() {
         const by = bl.y * OUT_H;
         const bw = bl.w * OUT_W;
         const bh = bl.h * OUT_H;
+
+        // Frame congelado dentro de la caja (ECHO)
+        if (useEcho && bl.snap) {
+          ctx.save();
+          ctx.globalAlpha = 0.88;
+          ctx.drawImage(bl.snap, bx, by, bw, bh);
+          ctx.restore();
+        }
+
         ctx.strokeStyle = pal.fg;
         ctx.lineWidth = 2.5 + b.low * 4;
         ctx.strokeRect(bx, by, bw, bh);
@@ -1133,7 +1216,6 @@ function loop() {
         const label = `ID ${bl.id}`;
         ctx.font = '24px monospace';
         const tw = ctx.measureText(label).width;
-        // Margen superior despejado para que no roce la barra superior
         const labelTop = Math.max(118, by - 32 + jy);
         ctx.fillStyle = 'rgba(0, 0, 0, 0.68)';
         ctx.fillRect(bx + jx - 2, labelTop, tw + 10, 28);
