@@ -88,7 +88,6 @@ const zoom2Btn = document.getElementById('zoom2Btn');
 const tourOverlay = document.getElementById('tourOverlay');
 const tourBubble = document.getElementById('tourBubble');
 const tourStepEl = document.getElementById('tourStep');
-const tourBars = document.querySelectorAll('.tour-bar');
 const tourTitleEl = document.getElementById('tourTitle');
 const tourTextEl = document.getElementById('tourText');
 const tourDontShow = document.getElementById('tourDontShow');
@@ -407,7 +406,7 @@ canvasFrame.addEventListener('touchend', (e) => {
 }, { passive: true });
 
 // ===================================================
-// TOUR / INSTRUCTIVO (3D Tilt Giroscopio + Glare)
+// TOUR / INSTRUCTIVO (3D Tilt + Depth of Field leve)
 // ===================================================
 const TOUR_KEY = 'dd_filter_tour_skip_v2';
 const TOUR_STEPS = [
@@ -430,28 +429,33 @@ const TOUR_STEPS = [
 ];
 let tourIdx = 0;
 
-// Estado del efecto 3D Tilt + Glare
 let tiltActive = false;
 let tiltRaf = null;
 let targetRx = 0, targetRy = 0;
 let currRx = 0, currRy = 0;
-let targetGx = 50, targetGy = 22;
-let currGx = 50, currGy = 22;
+let targetDofX = 50, targetDofY = 50, targetDofOp = 0;
+let currDofX = 50, currDofY = 50, currDofOp = 0;
 const MAX_TILT = 7;
 
 function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
 }
 
-function handleDeviceOrientation(e) {
-  if (!tiltActive || e.gamma === null || e.beta === null) return;
-  // Rango cómodo con el celu inclinado en la mano
-  const normX = clamp(e.gamma / 30, -1, 1);
-  const normY = clamp((e.beta - 45) / 30, -1, 1);
+function updateTargetsFromNorm(normX, normY) {
   targetRy = normX * MAX_TILT;
   targetRx = -normY * MAX_TILT;
-  targetGx = 50 - normX * 42;
-  targetGy = 50 - normY * 42;
+  // El desenfoque apunta al borde/esquina que se aleja (opuesto al que se inclina hacia vos)
+  targetDofX = 50 - normX * 50;
+  targetDofY = 50 - normY * 50;
+  const mag = Math.min(1, Math.hypot(normX, normY));
+  targetDofOp = mag > 0.08 ? mag : 0;
+}
+
+function handleDeviceOrientation(e) {
+  if (!tiltActive || e.gamma === null || e.beta === null) return;
+  const normX = clamp(e.gamma / 30, -1, 1);
+  const normY = clamp((e.beta - 45) / 30, -1, 1);
+  updateTargetsFromNorm(normX, normY);
 }
 
 function handleTourPointerMove(e) {
@@ -459,30 +463,30 @@ function handleTourPointerMove(e) {
   const rect = tourBubble.getBoundingClientRect();
   const nx = clamp(((e.clientX - rect.left) / rect.width) * 2 - 1, -1, 1);
   const ny = clamp(((e.clientY - rect.top) / rect.height) * 2 - 1, -1, 1);
-  targetRy = nx * MAX_TILT;
-  targetRx = -ny * MAX_TILT;
-  targetGx = 50 + nx * 38;
-  targetGy = 50 + ny * 38;
+  updateTargetsFromNorm(nx, ny);
 }
 
 function handleTourPointerLeave() {
   targetRx = 0;
   targetRy = 0;
-  targetGx = 50;
-  targetGy = 22;
+  targetDofX = 50;
+  targetDofY = 50;
+  targetDofOp = 0;
 }
 
 function tiltLoop() {
   if (!tiltActive || !tourBubble) return;
   currRx += (targetRx - currRx) * 0.12;
   currRy += (targetRy - currRy) * 0.12;
-  currGx += (targetGx - currGx) * 0.12;
-  currGy += (targetGy - currGy) * 0.12;
+  currDofX += (targetDofX - currDofX) * 0.12;
+  currDofY += (targetDofY - currDofY) * 0.12;
+  currDofOp += (targetDofOp - currDofOp) * 0.12;
 
   tourBubble.style.setProperty('--rx', `${currRx.toFixed(2)}deg`);
   tourBubble.style.setProperty('--ry', `${currRy.toFixed(2)}deg`);
-  tourBubble.style.setProperty('--glare-x', `${currGx.toFixed(1)}%`);
-  tourBubble.style.setProperty('--glare-y', `${currGy.toFixed(1)}%`);
+  tourBubble.style.setProperty('--dof-x', `${currDofX.toFixed(1)}%`);
+  tourBubble.style.setProperty('--dof-y', `${currDofY.toFixed(1)}%`);
+  tourBubble.style.setProperty('--dof-opacity', currDofOp.toFixed(2));
 
   tiltRaf = requestAnimationFrame(tiltLoop);
 }
@@ -515,9 +519,6 @@ function renderTourStep() {
   const s = TOUR_STEPS[tourIdx];
   if (!s) return;
   if (tourStepEl) tourStepEl.textContent = `0${tourIdx + 1} / 0${TOUR_STEPS.length}`;
-  tourBars.forEach((bar, i) => {
-    bar.classList.toggle('is-active', i === tourIdx);
-  });
   if (tourTitleEl) tourTitleEl.textContent = s.title;
   if (tourTextEl) tourTextEl.textContent = s.text;
   if (tourNextBtn) {
