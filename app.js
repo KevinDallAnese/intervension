@@ -86,7 +86,9 @@ const zoom2Btn = document.getElementById('zoom2Btn');
 
 // Tour UI
 const tourOverlay = document.getElementById('tourOverlay');
+const tourBubble = document.getElementById('tourBubble');
 const tourStepEl = document.getElementById('tourStep');
+const tourBars = document.querySelectorAll('.tour-bar');
 const tourTitleEl = document.getElementById('tourTitle');
 const tourTextEl = document.getElementById('tourText');
 const tourDontShow = document.getElementById('tourDontShow');
@@ -311,7 +313,6 @@ zoom2Btn.addEventListener('click', () => {
   }
 });
 
-// Mantener apretado un botón de zoom despliega la rueda fina
 [zoom05Btn, zoom1Btn, zoom2Btn].forEach(btn => {
   btn.addEventListener('pointerdown', () => {
     zoomHoldTimer = setTimeout(() => {
@@ -338,7 +339,7 @@ updateZoomButtonsUI();
 let frameCounter = 0;
 const ANALYZE_EVERY = 3;
 
-// Tracking optimizado + Estelas sutiles + ECHO mejorado
+// Tracking optimizado + Estelas sutiles + ECHO
 const MAX_TRAIL = 4;
 const MAX_BLOBS = 8;
 const MAX_PLEXUS_DIST = 0.42;
@@ -371,7 +372,7 @@ function setPaletteByStep(step) {
   }, 850);
 }
 
-// Swipe horizontal en el visor para cambiar paletas (ignora controles de zoom/flotantes)
+// Swipe horizontal en el visor
 let touchStartX = null;
 let touchStartY = null;
 const SWIPE_THRESHOLD = 48;
@@ -405,7 +406,9 @@ canvasFrame.addEventListener('touchend', (e) => {
   }
 }, { passive: true });
 
-// Tour / Instructivo inicial (clave v2 para ignorar el bloqueo viejo de localStorage)
+// ===================================================
+// TOUR / INSTRUCTIVO (3D Tilt Giroscopio + Glare)
+// ===================================================
 const TOUR_KEY = 'dd_filter_tour_skip_v2';
 const TOUR_STEPS = [
   {
@@ -427,10 +430,94 @@ const TOUR_STEPS = [
 ];
 let tourIdx = 0;
 
+// Estado del efecto 3D Tilt + Glare
+let tiltActive = false;
+let tiltRaf = null;
+let targetRx = 0, targetRy = 0;
+let currRx = 0, currRy = 0;
+let targetGx = 50, targetGy = 22;
+let currGx = 50, currGy = 22;
+const MAX_TILT = 7;
+
+function clamp(v, min, max) {
+  return Math.max(min, Math.min(max, v));
+}
+
+function handleDeviceOrientation(e) {
+  if (!tiltActive || e.gamma === null || e.beta === null) return;
+  // Rango cómodo con el celu inclinado en la mano
+  const normX = clamp(e.gamma / 30, -1, 1);
+  const normY = clamp((e.beta - 45) / 30, -1, 1);
+  targetRy = normX * MAX_TILT;
+  targetRx = -normY * MAX_TILT;
+  targetGx = 50 - normX * 42;
+  targetGy = 50 - normY * 42;
+}
+
+function handleTourPointerMove(e) {
+  if (!tiltActive || !tourBubble) return;
+  const rect = tourBubble.getBoundingClientRect();
+  const nx = clamp(((e.clientX - rect.left) / rect.width) * 2 - 1, -1, 1);
+  const ny = clamp(((e.clientY - rect.top) / rect.height) * 2 - 1, -1, 1);
+  targetRy = nx * MAX_TILT;
+  targetRx = -ny * MAX_TILT;
+  targetGx = 50 + nx * 38;
+  targetGy = 50 + ny * 38;
+}
+
+function handleTourPointerLeave() {
+  targetRx = 0;
+  targetRy = 0;
+  targetGx = 50;
+  targetGy = 22;
+}
+
+function tiltLoop() {
+  if (!tiltActive || !tourBubble) return;
+  currRx += (targetRx - currRx) * 0.12;
+  currRy += (targetRy - currRy) * 0.12;
+  currGx += (targetGx - currGx) * 0.12;
+  currGy += (targetGy - currGy) * 0.12;
+
+  tourBubble.style.setProperty('--rx', `${currRx.toFixed(2)}deg`);
+  tourBubble.style.setProperty('--ry', `${currRy.toFixed(2)}deg`);
+  tourBubble.style.setProperty('--glare-x', `${currGx.toFixed(1)}%`);
+  tourBubble.style.setProperty('--glare-y', `${currGy.toFixed(1)}%`);
+
+  tiltRaf = requestAnimationFrame(tiltLoop);
+}
+
+function startTourTilt() {
+  if (tiltActive) return;
+  tiltActive = true;
+  window.addEventListener('deviceorientation', handleDeviceOrientation, { passive: true });
+  if (tourOverlay) {
+    tourOverlay.addEventListener('pointermove', handleTourPointerMove);
+    tourOverlay.addEventListener('pointerleave', handleTourPointerLeave);
+  }
+  tiltLoop();
+}
+
+function stopTourTilt() {
+  tiltActive = false;
+  if (tiltRaf) {
+    cancelAnimationFrame(tiltRaf);
+    tiltRaf = null;
+  }
+  window.removeEventListener('deviceorientation', handleDeviceOrientation);
+  if (tourOverlay) {
+    tourOverlay.removeEventListener('pointermove', handleTourPointerMove);
+    tourOverlay.removeEventListener('pointerleave', handleTourPointerLeave);
+  }
+}
+
 function renderTourStep() {
   const s = TOUR_STEPS[tourIdx];
   if (!s) return;
-  if (tourStepEl) tourStepEl.textContent = `${tourIdx + 1} / ${TOUR_STEPS.length}`;
+  if (tourStepEl) tourStepEl.textContent = `0${tourIdx + 1} / 0${TOUR_STEPS.length}`;
+  tourBars.forEach((bar, i) => {
+    bar.classList.toggle('is-active', i === tourIdx);
+  });
   if (tourTitleEl) tourTitleEl.textContent = s.title;
   if (tourTextEl) tourTextEl.textContent = s.text;
   if (tourNextBtn) {
@@ -439,6 +526,7 @@ function renderTourStep() {
 }
 
 function closeTour() {
+  stopTourTilt();
   if (tourDontShow && tourDontShow.checked) {
     try {
       localStorage.setItem(TOUR_KEY, '1');
@@ -457,6 +545,7 @@ function openTour() {
   renderTourStep();
   tourOverlay.hidden = false;
   tourOverlay.style.display = 'flex';
+  startTourTilt();
 }
 
 function shouldSkipTour() {
@@ -970,7 +1059,6 @@ function drawCover(targetCtx, targetW, targetH) {
     sy = (vh - sh) / 2;
   }
 
-  // Zoom digital centrado cuando no se usa archivo o lente 0.5x
   if (!isFileSource && zoomLevel > 1) {
     const zsw = sw / zoomLevel;
     const zsh = sh / zoomLevel;
@@ -1404,7 +1492,6 @@ function loop() {
       drawCover(ctx, OUT_W, OUT_H);
       if (isCyan) applyCyanotypeGrade(ctx);
 
-      // Estela sutil y corta
       ctx.strokeStyle = `rgba(${pal.trailRgb}, 0.22)`;
       ctx.lineWidth = 1.5 + b.mid * 2;
       for (const bl of trackedBlobs) {
