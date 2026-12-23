@@ -170,6 +170,37 @@ body {
 .corner.bl { bottom: 10px; left: 10px; border-width: 0 0 1px 1px; }
 .corner.br { bottom: 10px; right: 10px; border-width: 0 1px 1px 0; }
 
+/* Hint de swipe visible antes de prender la cámara */
+.standby-hint {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.standby-hint[hidden] {
+  display: none;
+}
+
+.standby-swipe {
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.standby-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ffffff;
+  opacity: 0.85;
+}
+
 /* Toast temporal de paleta */
 .palette-toast {
   position: absolute;
