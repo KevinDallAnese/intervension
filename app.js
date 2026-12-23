@@ -75,6 +75,23 @@ const paletteToastName = document.getElementById('paletteToastName');
 const standbyHint = document.getElementById('standbyHint');
 const standbyDot = document.getElementById('standbyDot');
 
+// Zoom UI
+const zoomWrap = document.getElementById('zoomWrap');
+const zoomWheel = document.getElementById('zoomWheel');
+const zoomWheelVal = document.getElementById('zoomWheelVal');
+const zoomRange = document.getElementById('zoomRange');
+const zoom05Btn = document.getElementById('zoom05Btn');
+const zoom1Btn = document.getElementById('zoom1Btn');
+const zoom2Btn = document.getElementById('zoom2Btn');
+
+// Tour UI
+const tourOverlay = document.getElementById('tourOverlay');
+const tourStepEl = document.getElementById('tourStep');
+const tourTitleEl = document.getElementById('tourTitle');
+const tourTextEl = document.getElementById('tourText');
+const tourSkipBtn = document.getElementById('tourSkipBtn');
+const tourNextBtn = document.getElementById('tourNextBtn');
+
 const modeBtns = document.querySelectorAll('.mode-btn');
 const slidersWrap = document.getElementById('slidersWrap');
 const blobSubToggles = document.getElementById('blobSubToggles');
@@ -87,7 +104,6 @@ const areaVal = document.getElementById('areaVal');
 
 const showLines = document.getElementById('showLines');
 const showHud = document.getElementById('showHud');
-const showMask = document.getElementById('showMask');
 const showEcho = document.getElementById('showEcho');
 const audioToggle = document.getElementById('audioToggle');
 const uiToggle = document.getElementById('uiToggle');
@@ -209,6 +225,102 @@ let torchOn = false;
 let isFileSource = false;
 let animationId = null;
 
+// Zoom + detección de lentes traseros (para 0.5x cuando el navegador lo expone)
+let zoomLevel = 1;
+let backCameraIds = [];
+let activeBackCamIdx = 0;
+let usingWideLens = false;
+let zoomHoldTimer = null;
+let zoomWheelHideTimer = null;
+
+function updateZoomButtonsUI() {
+  zoomWheelVal.textContent = `${zoomLevel.toFixed(1)}x`;
+  zoomRange.value = String(zoomLevel);
+  updateSliderFill(zoomRange);
+  zoom05Btn.classList.toggle('is-active', usingWideLens);
+  zoom1Btn.classList.toggle('is-active', !usingWideLens && zoomLevel < 1.5);
+  zoom2Btn.classList.toggle('is-active', !usingWideLens && zoomLevel >= 1.5);
+}
+
+function showZoomWheel() {
+  zoomWheel.hidden = false;
+  clearTimeout(zoomWheelHideTimer);
+}
+
+function scheduleHideZoomWheel() {
+  clearTimeout(zoomWheelHideTimer);
+  zoomWheelHideTimer = setTimeout(() => {
+    zoomWheel.hidden = true;
+  }, 1600);
+}
+
+async function detectBackCameras() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const videos = devices.filter(d => d.kind === 'videoinput');
+    const backs = videos.filter(d => /back|rear|environment/i.test(d.label));
+    backCameraIds = backs.length >= 2 ? backs.map(d => d.deviceId) : [];
+    zoom05Btn.hidden = backCameraIds.length < 2;
+  } catch (e) {
+    zoom05Btn.hidden = true;
+  }
+}
+
+zoom05Btn.addEventListener('click', () => {
+  if (backCameraIds.length < 2) return;
+  usingWideLens = true;
+  activeBackCamIdx = Math.min(1, backCameraIds.length - 1);
+  zoomLevel = 1;
+  updateZoomButtonsUI();
+  startCamera(backCameraIds[activeBackCamIdx]);
+});
+
+zoom1Btn.addEventListener('click', () => {
+  const needRestart = usingWideLens;
+  usingWideLens = false;
+  activeBackCamIdx = 0;
+  zoomLevel = 1;
+  updateZoomButtonsUI();
+  if (needRestart && backCameraIds.length > 0) {
+    startCamera(backCameraIds[0]);
+  }
+});
+
+zoom2Btn.addEventListener('click', () => {
+  const needRestart = usingWideLens;
+  usingWideLens = false;
+  activeBackCamIdx = 0;
+  zoomLevel = 2;
+  updateZoomButtonsUI();
+  if (needRestart && backCameraIds.length > 0) {
+    startCamera(backCameraIds[0]);
+  }
+});
+
+// Mantener apretado un botón de zoom despliega la rueda fina
+[zoom05Btn, zoom1Btn, zoom2Btn].forEach(btn => {
+  btn.addEventListener('pointerdown', () => {
+    zoomHoldTimer = setTimeout(() => {
+      showZoomWheel();
+    }, 320);
+  });
+  btn.addEventListener('pointerup', () => {
+    clearTimeout(zoomHoldTimer);
+    if (!zoomWheel.hidden) scheduleHideZoomWheel();
+  });
+  btn.addEventListener('pointercancel', () => clearTimeout(zoomHoldTimer));
+});
+
+zoomRange.addEventListener('input', () => {
+  usingWideLens = false;
+  zoomLevel = parseFloat(zoomRange.value);
+  updateZoomButtonsUI();
+  showZoomWheel();
+});
+zoomRange.addEventListener('change', scheduleHideZoomWheel);
+updateZoomButtonsUI();
+
 // Control de tasa de análisis
 let frameCounter = 0;
 const ANALYZE_EVERY = 3;
@@ -219,10 +331,9 @@ const MAX_BLOBS = 8;
 const MAX_PLEXUS_DIST = 0.42;
 const MAX_BLOB_AREA = Math.floor(PROC_W * PROC_H * 0.22);
 const ECHO_MAX_DIM = 260;
-const ECHO_MAX_VIEW_AREA = 0.35; // no dibujar ECHO en cajas que ocupen más del 35% del visor
+const ECHO_MAX_VIEW_AREA = 0.35;
 let nextId = 1;
 let trackedBlobs = [];
-let lastMaskImgData = null;
 
 function setPaletteByStep(step) {
   const total = PALETTE_KEYS.length;
@@ -234,7 +345,6 @@ function setPaletteByStep(step) {
   standbyDot.style.background = pal.fg;
   rebuildPaletteLut(pal);
 
-  // Al cambiar paleta, limpiar snapshots previos de ECHO para que se recapturen en el color nuevo
   for (const tb of trackedBlobs) {
     tb.snap = null;
   }
@@ -248,13 +358,18 @@ function setPaletteByStep(step) {
   }, 850);
 }
 
-// Swipe horizontal en el visor para cambiar paletas
+// Swipe horizontal en el visor para cambiar paletas (ignora controles de zoom/flotantes)
 let touchStartX = null;
 let touchStartY = null;
 const SWIPE_THRESHOLD = 48;
 
 canvasFrame.addEventListener('touchstart', (e) => {
-  if (e.target.closest('#floatingControls') || e.target.closest('#playPauseBtn')) {
+  if (
+    e.touches.length !== 1 ||
+    e.target.closest('#floatingControls') ||
+    e.target.closest('#playPauseBtn') ||
+    e.target.closest('#zoomWrap')
+  ) {
     touchStartX = null;
     touchStartY = null;
     return;
@@ -276,6 +391,60 @@ canvasFrame.addEventListener('touchend', (e) => {
     setPaletteByStep(dx < 0 ? 1 : -1);
   }
 }, { passive: true });
+
+// Tour / Instructivo inicial (localStorage)
+const TOUR_KEY = 'dd_filter_tour_done';
+const TOUR_STEPS = [
+  {
+    title: 'Paletas por swipe',
+    text: 'Deslizá horizontalmente sobre el visor para cambiar de color al instante (MONO, TERM, HEAT, RED, CYAN).'
+  },
+  {
+    title: 'Filtros y sliders',
+    text: 'Elegí BLOB, GLITCH, DIFF o ASCII. Los dos sliders cambian de función según el modo activo.'
+  },
+  {
+    title: 'Zoom en el visor',
+    text: 'Con la cámara activa podés tocar 1x / 2x (o 0.5 si tu celu lo soporta) y mantener apretado para abrir la rueda fina.'
+  },
+  {
+    title: 'Modo limpio y captura',
+    text: 'Tocá HIDE para ocultar el panel y grabar con flash a mano, o usá el ícono de obturador para guardar un PNG.'
+  }
+];
+let tourIdx = 0;
+
+function renderTourStep() {
+  const s = TOUR_STEPS[tourIdx];
+  tourStepEl.textContent = `${tourIdx + 1} / ${TOUR_STEPS.length}`;
+  tourTitleEl.textContent = s.title;
+  tourTextEl.textContent = s.text;
+  tourNextBtn.textContent = tourIdx === TOUR_STEPS.length - 1 ? 'LISTO' : 'SIGUIENTE';
+}
+
+function closeTourForever() {
+  try {
+    localStorage.setItem(TOUR_KEY, '1');
+  } catch (e) {}
+  tourOverlay.hidden = true;
+}
+
+tourSkipBtn.addEventListener('click', closeTourForever);
+tourNextBtn.addEventListener('click', () => {
+  if (tourIdx < TOUR_STEPS.length - 1) {
+    tourIdx++;
+    renderTourStep();
+  } else {
+    closeTourForever();
+  }
+});
+
+try {
+  if (!localStorage.getItem(TOUR_KEY)) {
+    renderTourStep();
+    tourOverlay.hidden = false;
+  }
+} catch (e) {}
 
 // Frame diff
 let prevLuma = null;
@@ -321,7 +490,6 @@ function drawRoundedRect(targetCtx, x, y, w, h, r) {
   }
 }
 
-// Dibuja un canvas dentro de un rectángulo manteniendo proporción (cover centrado)
 function drawImageCover(targetCtx, img, dx, dy, dw, dh) {
   const iw = img.width;
   const ih = img.height;
@@ -358,6 +526,7 @@ collapseBtn.addEventListener('click', () => {
   collapseBtn.textContent = collapsed ? 'SHOW' : 'HIDE';
   collapseBtn.setAttribute('aria-expanded', String(!collapsed));
   floatingControls.hidden = !collapsed;
+  zoomWrap.classList.toggle('is-lifted', collapsed);
   floatingRecBtn.disabled = recBtn.disabled;
   floatingTorchBtn.disabled = torchBtn.disabled;
 });
@@ -565,7 +734,7 @@ async function toggleTorch() {
 torchBtn.addEventListener('click', toggleTorch);
 floatingTorchBtn.addEventListener('click', toggleTorch);
 
-async function startCamera() {
+async function startCamera(deviceId) {
   hideError();
   stopStream();
   isFileSource = false;
@@ -579,20 +748,26 @@ async function startCamera() {
     return;
   }
 
+  const videoConstraints = deviceId
+    ? { deviceId: { exact: deviceId }, width: { ideal: 1080 }, height: { ideal: 1920 } }
+    : { facingMode: { ideal: facingMode }, width: { ideal: 1080 }, height: { ideal: 1920 } };
+
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
-      video: {
-        facingMode: { ideal: facingMode },
-        width: { ideal: 1080 },
-        height: { ideal: 1920 }
-      },
+      video: videoConstraints,
       audio: false
     });
     currentStream = stream;
     video.srcObject = stream;
     await video.play();
     checkTorchSupport(stream);
+    if (facingMode === 'environment') {
+      detectBackCameras();
+    } else {
+      zoom05Btn.hidden = true;
+    }
     standbyHint.hidden = true;
+    zoomWrap.hidden = false;
     statusText.textContent = 'LIVE';
     camBtn.classList.remove('is-standby');
     recBtn.disabled = false;
@@ -604,10 +779,16 @@ async function startCamera() {
   }
 }
 
-camBtn.addEventListener('click', startCamera);
+camBtn.addEventListener('click', () => {
+  usingWideLens = false;
+  startCamera();
+});
 
 switchBtn.addEventListener('click', () => {
   facingMode = facingMode === 'environment' ? 'user' : 'environment';
+  usingWideLens = false;
+  zoomLevel = 1;
+  updateZoomButtonsUI();
   startCamera();
 });
 
@@ -626,6 +807,7 @@ videoInput.addEventListener('change', (e) => {
   video.onloadedmetadata = () => {
     video.play();
     standbyHint.hidden = true;
+    zoomWrap.hidden = true;
     statusText.textContent = 'FILE';
     camBtn.classList.remove('is-standby');
     recBtn.disabled = false;
@@ -744,6 +926,16 @@ function drawCover(targetCtx, targetW, targetH) {
     sy = (vh - sh) / 2;
   }
 
+  // Zoom digital centrado cuando no se usa el archivo o lente 0.5x
+  if (!isFileSource && zoomLevel > 1) {
+    const zsw = sw / zoomLevel;
+    const zsh = sh / zoomLevel;
+    sx += (sw - zsw) / 2;
+    sy += (sh - zsh) / 2;
+    sw = zsw;
+    sh = zsh;
+  }
+
   targetCtx.save();
   if (!isFileSource && facingMode === 'user') {
     targetCtx.translate(targetW, 0);
@@ -849,7 +1041,7 @@ function findBlobs(luma, threshold, minArea) {
     blobs.length = MAX_BLOBS;
   }
 
-  return { blobs, mask };
+  return blobs;
 }
 
 function updateTracking(detections, echoSourceCanvas) {
@@ -1076,7 +1268,6 @@ function drawUiOverlay(targetCtx, baseThresh, baseParam, pal) {
   const tags = cfg.usesBlobToggles
     ? [
         ['PLEXUS', showLines.checked],
-        ['MASK', showMask.checked],
         ['ECHO', showEcho.checked],
         ['HUD', showHud.checked],
         ['AUDIO', audioToggle.checked]
@@ -1157,37 +1348,17 @@ function loop() {
         const imgData = procCtx.getImageData(0, 0, PROC_W, PROC_H);
         const luma = getLumaArray(imgData);
         const effThresh = Math.max(15, baseThresh - Math.round(b.low * 60));
-        const { blobs, mask } = findBlobs(luma, effThresh, baseParam);
+        const blobs = findBlobs(luma, effThresh, baseParam);
 
         if (useEcho) {
           drawCover(fxCtx, OUT_W, OUT_H);
           if (isCyan) applyCyanotypeGrade(fxCtx);
         }
         updateTracking(blobs, useEcho ? fxCanvas : null);
-
-        if (showMask.checked) {
-          if (!lastMaskImgData) {
-            lastMaskImgData = procCtx.createImageData(PROC_W, PROC_H);
-          }
-          const fgRgb = pal.rgb(255);
-          for (let i = 0; i < mask.length; i++) {
-            const on = mask[i];
-            lastMaskImgData.data[i * 4] = on ? fgRgb[0] : 0;
-            lastMaskImgData.data[i * 4 + 1] = on ? fgRgb[1] : 0;
-            lastMaskImgData.data[i * 4 + 2] = on ? fgRgb[2] : 0;
-            lastMaskImgData.data[i * 4 + 3] = 255;
-          }
-          procCtx.putImageData(lastMaskImgData, 0, 0);
-        }
       }
 
-      if (showMask.checked && lastMaskImgData) {
-        ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(procCanvas, 0, 0, OUT_W, OUT_H);
-      } else {
-        drawCover(ctx, OUT_W, OUT_H);
-        if (isCyan) applyCyanotypeGrade(ctx);
-      }
+      drawCover(ctx, OUT_W, OUT_H);
+      if (isCyan) applyCyanotypeGrade(ctx);
 
       // Estela sutil y corta
       ctx.strokeStyle = `rgba(${pal.trailRgb}, 0.22)`;
@@ -1230,7 +1401,6 @@ function loop() {
         const bw = bl.w * OUT_W;
         const bh = bl.h * OUT_H;
 
-        // Frame congelado proporcional dentro de la caja (ECHO), evitando cajas gigantes
         if (useEcho && bl.snap && bl.w * bl.h <= ECHO_MAX_VIEW_AREA) {
           ctx.save();
           ctx.globalAlpha = 0.88;
