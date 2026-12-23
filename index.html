@@ -42,19 +42,16 @@
         <span class="corner br"></span>
       </div>
 
-      <!-- Indicación de swipe visible solo en STANDBY -->
       <div class="standby-hint" id="standbyHint">
         <span class="standby-swipe">&larr; &nbsp; SWIPE PALETA &nbsp; &rarr;</span>
         <span class="standby-dot" id="standbyDot"></span>
       </div>
 
-      <!-- Toast temporal al cambiar paleta con swipe o botón -->
       <div class="palette-toast" id="paletteToast" aria-live="polite">
         <span class="palette-toast-dot" id="paletteToastDot"></span>
         <span id="paletteToastName">MONO</span>
       </div>
 
-      <!-- Controles de Zoom (0.5x opcional si el device expone otro lente trasero) -->
       <div class="zoom-wrap" id="zoomWrap" hidden>
         <div class="zoom-wheel" id="zoomWheel" hidden>
           <span class="zoom-wheel-val" id="zoomWheelVal">1.0x</span>
@@ -67,7 +64,6 @@
         </div>
       </div>
 
-      <!-- Controles flotantes en modo HIDE: REC + Flash -->
       <div class="floating-controls" id="floatingControls" hidden>
         <button id="floatingRecBtn" class="floating-rec-btn" type="button" aria-label="Grabar o detener">
           <span class="floating-rec-icon"></span>
@@ -105,13 +101,11 @@
       </div>
     </div>
 
-    <!-- Plan B: colapsa en los modos que no son BLOB -->
     <div class="sub-toggles" id="blobSubToggles">
       <label class="toggle toggle-sub" id="toggleLines"><input type="checkbox" id="showLines" checked><span>PLEXUS</span></label>
       <label class="toggle toggle-sub" id="toggleEcho"><input type="checkbox" id="showEcho"><span>ECHO</span></label>
     </div>
 
-    <!-- Fila fija global -->
     <div class="toggles">
       <label class="toggle" id="toggleHud"><input type="checkbox" id="showHud" checked><span>HUD</span></label>
       <label class="toggle" id="toggleAudio"><input type="checkbox" id="audioToggle"><span>AUDIO</span></label>
@@ -129,7 +123,6 @@
       </button>
     </div>
 
-    <!-- Acciones: SNAP con ícono de obturador al lado de REC -->
     <div class="actions">
       <label class="btn-secondary file-label" for="videoInput">FILE</label>
       <input type="file" id="videoInput" accept="video/*" hidden>
@@ -149,7 +142,6 @@
     </div>
   </section>
 
-  <!-- Tour / Instructivo inicial (3D Tilt + Depth of Field leve, sin borde ni glare) -->
   <div class="tour-overlay" id="tourOverlay" hidden>
     <div class="tour-bubble" id="tourBubble" role="dialog" aria-modal="true" aria-labelledby="tourTitle">
       <div class="tour-dof" aria-hidden="true"></div>
