@@ -745,12 +745,12 @@ input[type="range"]::-moz-range-thumb {
 }
 
 /* ===================================================
-   TOUR / INSTRUCTIVO (Regla de 8px + 3D Tilt + Glare)
+   TOUR / INSTRUCTIVO (Regla de 8px + 3D Tilt + DoF)
    =================================================== */
 .tour-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.48);
+  background: rgba(0, 0, 0, 0.56);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   display: flex;
@@ -768,14 +768,15 @@ input[type="range"]::-moz-range-thumb {
 .tour-bubble {
   --rx: 0deg;
   --ry: 0deg;
-  --glare-x: 50%;
-  --glare-y: 20%;
+  --dof-x: 50%;
+  --dof-y: 50%;
+  --dof-opacity: 0;
   position: relative;
   width: 100%;
   max-width: 304px;
   padding: var(--s3);
-  background: linear-gradient(160deg, rgba(22, 22, 22, 0.96), rgba(9, 9, 9, 0.98));
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #0c0c0c;
+  border: none;
   border-radius: 8px;
   display: flex;
   flex-direction: column;
@@ -784,22 +785,31 @@ input[type="range"]::-moz-range-thumb {
   transform-style: preserve-3d;
   transform: rotateX(var(--rx)) rotateY(var(--ry));
   will-change: transform;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    0 24px 48px rgba(0, 0, 0, 0.72);
+  box-shadow: 0 24px 56px rgba(0, 0, 0, 0.85);
 }
 
-.tour-glare {
+/* Capa de desenfoque direccional en la esquina que se aleja */
+.tour-dof {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: radial-gradient(
-    260px circle at var(--glare-x) var(--glare-y),
-    rgba(255, 255, 255, 0.13),
-    rgba(255, 255, 255, 0.03) 35%,
-    transparent 70%
+  z-index: 2;
+  backdrop-filter: blur(2.5px);
+  -webkit-backdrop-filter: blur(2.5px);
+  background: rgba(0, 0, 0, 0.08);
+  opacity: var(--dof-opacity);
+  -webkit-mask-image: radial-gradient(
+    220px circle at var(--dof-x) var(--dof-y),
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 0.45) 45%,
+    transparent 85%
   );
-  z-index: 0;
+  mask-image: radial-gradient(
+    220px circle at var(--dof-x) var(--dof-y),
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 0.45) 45%,
+    transparent 85%
+  );
 }
 
 .tour-header,
@@ -813,33 +823,12 @@ input[type="range"]::-moz-range-thumb {
 .tour-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--s2);
 }
 
 .tour-step {
-  font-size: 9px;
+  font-size: 10px;
   letter-spacing: 0.16em;
   color: var(--muted);
-}
-
-.tour-bars {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.tour-bar {
-  width: 16px;
-  height: 2px;
-  background: rgba(255, 255, 255, 0.14);
-  border-radius: 1px;
-  transition: background 0.2s ease, width 0.2s ease;
-}
-
-.tour-bar.is-active {
-  width: 24px;
-  background: var(--accent);
 }
 
 .tour-body {
@@ -862,7 +851,6 @@ input[type="range"]::-moz-range-thumb {
   color: rgba(232, 230, 225, 0.78);
 }
 
-/* Checkbox custom discreto (no roba foco al botón principal) */
 .tour-dont-show {
   position: relative;
   display: inline-flex;
@@ -913,12 +901,10 @@ input[type="range"]::-moz-range-thumb {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding-top: var(--s1);
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  margin-top: var(--s1);
   gap: var(--s2);
 }
 
-/* SALTAR fantasma (sin borde) para jerarquía clara */
 .tour-skip {
   height: var(--s4);
   padding: 0 var(--s1);
