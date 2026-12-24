@@ -84,6 +84,7 @@ const tourTitleEl = document.getElementById('tourTitle');
 const tourTextEl = document.getElementById('tourText');
 const tourDontShow = document.getElementById('tourDontShow');
 const tourSkipBtn = document.getElementById('tourSkipBtn');
+const tourInstallBtn = document.getElementById('tourInstallBtn');
 const tourNextBtn = document.getElementById('tourNextBtn');
 
 const modeBtns = document.querySelectorAll('.mode-btn');
@@ -320,15 +321,51 @@ canvasFrame.addEventListener('touchend', (e) => {
   }
 }, { passive: true });
 
+// Instalación PWA
+let deferredInstallPrompt = null;
+const isStandalone = () =>
+  window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+const isIosSafari = () =>
+  /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.MSStream && !isStandalone();
+
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  if (!tourOverlay.hidden) renderTourStep();
+});
+
+window.addEventListener('appinstalled', () => {
+  deferredInstallPrompt = null;
+  if (!tourOverlay.hidden) closeTour();
+});
+
 const TOUR_KEY = 'dd_filter_tour_skip_v2';
-const TOUR_STEPS = [
+const BASE_TOUR_STEPS = [
   { title: 'Paletas por swipe', text: 'Deslizá horizontalmente sobre el visor para cambiar de color al instante (MONO, TERM, HEAT, RED, CYAN).' },
   { title: 'Filtros y sliders', text: 'Elegí BLOB, GLITCH, DIFF o ASCII. Los dos sliders cambian de función según el modo activo.' },
   { title: 'Zoom en el visor', text: 'Con la cámara activa podés tocar 1x / 2x (o 0.5 si tu celu lo soporta) y mantener apretado para abrir la rueda fina.' },
   { title: 'Modo limpio y captura', text: 'Tocá HIDE para ocultar el panel y grabar con flash a mano, o usá el ícono de obturador para guardar un PNG.' }
 ];
-let tourIdx = 0;
 
+function getTourSteps() {
+  const steps = [...BASE_TOUR_STEPS];
+  if (!isStandalone() && deferredInstallPrompt) {
+    steps.push({
+      title: 'Instalar como app',
+      text: 'Agregá D.D Filter a tu pantalla de inicio para abrirla en pantalla completa y usarla como app.',
+      isInstall: true
+    });
+  } else if (isIosSafari()) {
+    steps.push({
+      title: 'Instalar en iPhone',
+      text: 'Tocá el botón Compartir de Safari y elegí "Agregar a inicio" para usarla en pantalla completa.',
+      isIosHint: true
+    });
+  }
+  return steps;
+}
+
+let tourIdx = 0;
 let tiltActive = false;
 let tiltRaf = null;
 const MAX_TILT = 14;
@@ -378,11 +415,18 @@ function stopTourTilt() {
 }
 
 function renderTourStep() {
-  const s = TOUR_STEPS[tourIdx];
-  tourStepEl.textContent = `0${tourIdx + 1} / 0${TOUR_STEPS.length}`;
+  const steps = getTourSteps();
+  if (tourIdx >= steps.length) tourIdx = steps.length - 1;
+  const s = steps[tourIdx];
+  const isLast = tourIdx === steps.length - 1;
+  const showInstall = Boolean(s.isInstall && deferredInstallPrompt);
+
+  tourStepEl.textContent = `0${tourIdx + 1} / 0${steps.length}`;
   tourTitleEl.textContent = s.title;
   tourTextEl.textContent = s.text;
-  tourNextBtn.textContent = tourIdx === TOUR_STEPS.length - 1 ? 'LISTO' : 'SIGUIENTE';
+  tourInstallBtn.hidden = !showInstall;
+  tourNextBtn.classList.toggle('is-ghost', showInstall);
+  tourNextBtn.textContent = isLast ? 'LISTO' : 'SIGUIENTE';
 }
 
 function closeTour() {
@@ -406,9 +450,18 @@ function openTour() {
   tiltLoop();
 }
 
+tourInstallBtn.addEventListener('click', async () => {
+  if (!deferredInstallPrompt) return;
+  deferredInstallPrompt.prompt();
+  await deferredInstallPrompt.userChoice;
+  deferredInstallPrompt = null;
+  closeTour();
+});
+
 tourSkipBtn.addEventListener('click', closeTour);
 tourNextBtn.addEventListener('click', () => {
-  if (tourIdx < TOUR_STEPS.length - 1) {
+  const steps = getTourSteps();
+  if (tourIdx < steps.length - 1) {
     tourIdx++;
     renderTourStep();
   } else {
