@@ -775,11 +775,12 @@ input[type="range"]::-moz-range-thumb {
   justify-content: space-between;
   align-items: center;
   margin-top: var(--s1);
-  gap: var(--s2);
+  gap: var(--s1);
 }
 
 .tour-skip,
-.tour-next {
+.tour-next,
+.tour-install {
   height: var(--s4);
   font-size: 10px;
   letter-spacing: 0.12em;
@@ -791,6 +792,15 @@ input[type="range"]::-moz-range-thumb {
   padding: 0 var(--s1);
   background: transparent;
   color: var(--muted);
+  margin-right: auto;
+}
+
+.tour-install {
+  padding: 0 var(--s2);
+  background: var(--accent);
+  color: #000000;
+  font-weight: 600;
+  border-radius: 4px;
 }
 
 .tour-next {
@@ -801,7 +811,12 @@ input[type="range"]::-moz-range-thumb {
   border-radius: 4px;
 }
 
-/* Mantiene prioridad sobre cualquier display: flex/inline-flex */
+.tour-next.is-ghost {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border-hi);
+}
+
 .standby-hint[hidden],
 .zoom-wrap[hidden],
 .zoom-wheel[hidden],
@@ -811,6 +826,7 @@ input[type="range"]::-moz-range-thumb {
 .play-pause-btn[hidden],
 .rec-dot[hidden],
 .brand-timer[hidden],
-.error-banner[hidden] {
+.error-banner[hidden],
+.tour-install[hidden] {
   display: none;
 }
