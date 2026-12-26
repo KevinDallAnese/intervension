@@ -262,6 +262,7 @@ aspectBtn.addEventListener('click', () => {
 
 invBtn.addEventListener('click', () => {
   invertLuma = !invertLuma;
+  prevLuma = null;
   invBtn.classList.toggle('is-active', invertLuma);
   invBtn.setAttribute('aria-pressed', String(invertLuma));
 });
@@ -898,6 +899,9 @@ function drawCover(targetCtx, targetW, targetH) {
     sx += (sw - zsw) / 2; sy += (sh - zsh) / 2; sw = zsw; sh = zsh;
   }
   targetCtx.save();
+  if (invertLuma && targetCtx !== procCtx) {
+    targetCtx.filter = 'invert(1)';
+  }
   if (!isFileSource && facingMode === 'user') { targetCtx.translate(targetW, 0); targetCtx.scale(-1, 1); }
   targetCtx.drawImage(video, sx, sy, sw, sh, 0, 0, targetW, targetH);
   targetCtx.restore();
@@ -1263,7 +1267,9 @@ function loop() {
           let next = trailBuffer[i] * decay;
           if (diff > sens) { const peak = Math.min(255, 165 + diff * 0.9); if (peak > next) next = peak; }
           trailBuffer[i] = next;
-          const idx = next | 0, p4 = i << 2;
+          const rawIdx = next | 0;
+          const idx = invertLuma ? 255 - rawIdx : rawIdx;
+          const p4 = i << 2;
           outData[p4] = paletteLutR[idx]; outData[p4 + 1] = paletteLutG[idx]; outData[p4 + 2] = paletteLutB[idx]; outData[p4 + 3] = 255;
         }
         prevLuma = luma;
