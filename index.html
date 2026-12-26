@@ -42,6 +42,20 @@
         <span class="corner br"></span>
       </div>
 
+      <div class="focus-ui" id="focusUi" hidden>
+        <div class="focus-reticle" id="focusReticle"></div>
+        <div class="exposure-wrap" id="exposureWrap">
+          <svg class="exposure-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <line x1="12" y1="2" x2="12" y2="5"></line>
+            <line x1="12" y1="19" x2="12" y2="22"></line>
+            <line x1="2" y1="12" x2="5" y2="12"></line>
+            <line x1="19" y1="12" x2="22" y2="12"></line>
+          </svg>
+          <input type="range" id="exposureRange" class="exposure-range" min="-2" max="2" step="0.1" value="0" aria-label="Exposición o brillo">
+        </div>
+      </div>
+
       <div class="standby-hint" id="standbyHint">
         <span class="standby-swipe">&larr; &nbsp; SWIPE PALETA &nbsp; &rarr;</span>
         <span class="standby-dot" id="standbyDot"></span>
@@ -92,11 +106,11 @@
 
     <div class="sliders" id="slidersWrap">
       <div class="control-row">
-        <label for="thresh"><span id="threshLabel">THRESH</span> <span id="threshVal">150</span></label>
+        <label for="thresh"><span id="threshLabel">UMBRAL</span> <span id="threshVal">150</span></label>
         <input type="range" id="thresh" min="15" max="245" value="150">
       </div>
       <div class="control-row">
-        <label for="minArea"><span id="areaLabel">MIN AREA</span> <span id="areaVal">12</span></label>
+        <label for="minArea"><span id="areaLabel">TAMAÑO</span> <span id="areaVal">12</span></label>
         <input type="range" id="minArea" min="2" max="80" value="12">
       </div>
     </div>
