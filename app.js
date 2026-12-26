@@ -72,8 +72,6 @@ const cyanTexCtx = cyanTexCanvas.getContext('2d');
 const aspectBtn = document.getElementById('aspectBtn');
 const recStatus = document.getElementById('recStatus');
 const recTimerEl = document.getElementById('recTimer');
-const vuMeter = document.getElementById('vuMeter');
-const vuFill = document.getElementById('vuFill');
 const fpsCounter = document.getElementById('fpsCounter');
 const telemetrySep = document.getElementById('telemetrySep');
 const blobCountEl = document.getElementById('blobCount');
@@ -673,7 +671,6 @@ async function enableAudio() {
     analyser.smoothingTimeConstant = 0.65;
     audioCtx.createMediaStreamSource(audioStream).connect(analyser);
     audioData = new Uint8Array(analyser.frequencyBinCount);
-    vuMeter.hidden = false;
     hideError();
   } catch (err) {
     showError('Error de micrófono: ' + err.message);
@@ -686,8 +683,6 @@ function disableAudio() {
   if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; }
   analyser = audioData = null;
   bands.low = bands.mid = bands.high = 0;
-  vuMeter.hidden = true;
-  vuFill.style.width = '0%';
 }
 
 audioToggle.addEventListener('change', () => audioToggle.checked ? enableAudio() : disableAudio());
@@ -706,9 +701,6 @@ function updateAudioBands() {
   bands.low = bands.low * 0.62 + Math.min(1, (lSum / 10 / 255) * 1.6) * 0.38;
   bands.mid = bands.mid * 0.65 + Math.min(1, (mSum / 38 / 255) * 2.2) * 0.35;
   bands.high = bands.high * 0.6 + Math.min(1, (hSum / (len - 48) / 255) * 3.0) * 0.4;
-
-  const level = Math.min(100, Math.round(Math.max(bands.low, bands.mid, bands.high) * 100));
-  vuFill.style.width = `${level}%`;
   return bands;
 }
 
