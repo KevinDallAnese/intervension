@@ -209,15 +209,16 @@ button, label {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   transform: translate(-50%, -50%);
   pointer-events: auto;
-  padding: 6px 4px;
+  padding: 8px 6px;
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.48);
+  background: rgba(0, 0, 0, 0.55);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  touch-action: none;
 }
 
 .exposure-icon {
@@ -226,14 +227,48 @@ button, label {
   flex-shrink: 0;
 }
 
-.exposure-range {
-  writing-mode: bt-lr;
-  -webkit-appearance: slider-vertical;
-  appearance: slider-vertical;
-  width: 18px;
-  height: 92px;
-  background: transparent;
+.exposure-track {
+  position: relative;
+  width: 22px;
+  height: 96px;
+  display: flex;
+  justify-content: center;
   cursor: pointer;
+  touch-action: none;
+}
+
+.exposure-track::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.exposure-fill {
+  position: absolute;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: var(--accent);
+  bottom: 50%;
+  height: 0%;
+}
+
+.exposure-thumb {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 1.5px solid #000000;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
 }
 
 .standby-hint {
@@ -547,7 +582,7 @@ button, label {
   color: var(--text);
 }
 
-input[type="range"]:not(.exposure-range) {
+input[type="range"] {
   --pct: 50%;
   flex: 1;
   appearance: none;
@@ -558,25 +593,25 @@ input[type="range"]:not(.exposure-range) {
   cursor: pointer;
 }
 
-input[type="range"]:not(.exposure-range)::-webkit-slider-runnable-track {
+input[type="range"]::-webkit-slider-runnable-track {
   height: 2px;
   border-radius: 999px;
   background: linear-gradient(to right, var(--accent) 0%, var(--accent) var(--pct), #2a2a2a var(--pct), #2a2a2a 100%);
 }
 
-input[type="range"]:not(.exposure-range)::-moz-range-track {
+input[type="range"]::-moz-range-track {
   height: 2px;
   border-radius: 999px;
   background: #2a2a2a;
 }
 
-input[type="range"]:not(.exposure-range)::-moz-range-progress {
+input[type="range"]::-moz-range-progress {
   height: 2px;
   border-radius: 999px;
   background: var(--accent);
 }
 
-input[type="range"]:not(.exposure-range)::-webkit-slider-thumb {
+input[type="range"]::-webkit-slider-thumb {
   appearance: none;
   -webkit-appearance: none;
   width: 14px;
@@ -587,7 +622,7 @@ input[type="range"]:not(.exposure-range)::-webkit-slider-thumb {
   border-radius: 50%;
 }
 
-input[type="range"]:not(.exposure-range)::-moz-range-thumb {
+input[type="range"]::-moz-range-thumb {
   width: 14px;
   height: 14px;
   background: var(--accent);
