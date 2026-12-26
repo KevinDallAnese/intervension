@@ -16,18 +16,22 @@
   <header class="top-bar">
     <div class="brand">
       <span class="brand-title">D.D FILTER</span>
-      <span class="brand-status">
-        <span class="rec-dot" id="recDot" hidden></span>
-        <span class="brand-sub" id="statusText">STANDBY</span>
-        <span class="brand-timer" id="recTimer" hidden>00:00</span>
+      <button id="aspectBtn" class="aspect-btn" type="button" title="Cambiar relación de aspecto">9:16</button>
+      <span class="brand-status" id="recStatus" hidden>
+        <span class="rec-dot" id="recDot"></span>
+        <span class="brand-timer" id="recTimer">00:00</span>
       </span>
     </div>
     <div class="top-right">
+      <div class="vu-meter" id="vuMeter" hidden aria-hidden="true">
+        <span class="vu-fill" id="vuFill"></span>
+      </div>
       <div class="telemetry">
         <span id="fpsCounter">00 FPS</span>
-        <span class="sep">|</span>
-        <span id="blobCount">CLEAN</span>
+        <span class="sep" id="telemetrySep" hidden>|</span>
+        <span id="blobCount" hidden>00 BLOBS</span>
       </div>
+      <button id="helpBtn" class="help-btn" type="button" aria-label="Abrir guía">?</button>
       <button id="collapseBtn" class="collapse-btn" type="button" aria-expanded="true">HIDE</button>
     </div>
   </header>
@@ -40,22 +44,6 @@
         <span class="corner tr"></span>
         <span class="corner bl"></span>
         <span class="corner br"></span>
-      </div>
-
-      <div class="exposure-ui" id="exposureUi" hidden>
-        <div class="exposure-wrap" id="exposureWrap">
-          <svg class="exposure-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="4"></circle>
-            <line x1="12" y1="2" x2="12" y2="5"></line>
-            <line x1="12" y1="19" x2="12" y2="22"></line>
-            <line x1="2" y1="12" x2="5" y2="12"></line>
-            <line x1="19" y1="12" x2="22" y2="12"></line>
-          </svg>
-          <div class="exposure-track" id="exposureTrack" role="slider" aria-label="Brillo o ganancia de señal" aria-valuemin="-2" aria-valuemax="2" aria-valuenow="0" tabindex="0">
-            <div class="exposure-fill" id="exposureFill"></div>
-            <div class="exposure-thumb" id="exposureThumb"></div>
-          </div>
-        </div>
       </div>
 
       <div class="standby-hint" id="standbyHint">
@@ -115,6 +103,10 @@
         <label for="minArea"><span id="areaLabel">TAMAÑO</span> <span id="areaVal">12</span></label>
         <input type="range" id="minArea" min="2" max="80" value="12">
       </div>
+      <div class="control-row">
+        <label for="blend"><span>BLEND</span> <span id="blendVal">100</span></label>
+        <input type="range" id="blend" min="0" max="100" value="100">
+      </div>
     </div>
 
     <div class="sub-toggles" id="blobSubToggles">
@@ -129,6 +121,12 @@
       <button id="paletteBtn" class="palette-btn" type="button" aria-label="Cambiar paleta">
         <span class="palette-dot" id="paletteDot"></span>
         <span id="paletteName">MONO</span>
+      </button>
+      <button id="invBtn" class="icon-round-btn" type="button" aria-label="Invertir luminancia" aria-pressed="false" title="Invertir luma">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"></circle>
+          <path d="M12 3 A9 9 0 0 1 12 21 Z" fill="currentColor"></path>
+        </svg>
       </button>
       <button id="torchBtn" class="icon-round-btn" type="button" aria-label="Linterna" disabled>
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
