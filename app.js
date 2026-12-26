@@ -72,7 +72,9 @@ const standbyDot = document.getElementById('standbyDot');
 const focusUi = document.getElementById('focusUi');
 const focusReticle = document.getElementById('focusReticle');
 const exposureWrap = document.getElementById('exposureWrap');
-const exposureRange = document.getElementById('exposureRange');
+const exposureTrack = document.getElementById('exposureTrack');
+const exposureFill = document.getElementById('exposureFill');
+const exposureThumb = document.getElementById('exposureThumb');
 
 const zoomWrap = document.getElementById('zoomWrap');
 const zoomWheel = document.getElementById('zoomWheel');
@@ -193,25 +195,42 @@ let torchOn = false;
 let isFileSource = false;
 let animationId = null;
 
-// Capacidades de foco / exposición
+// Capacidades de foco / exposición (fader custom + fallback real por software)
 let supportsExposureHw = false;
 let supportsFocusPointHw = false;
 let softBrightness = 1;
+let exposureValue = 0;
 let focusHideTimer = null;
+let draggingExposure = false;
 
 function scheduleHideFocusUI() {
   clearTimeout(focusHideTimer);
   focusHideTimer = setTimeout(() => { focusUi.hidden = true; }, 2800);
 }
 
+function updateExposureVisuals() {
+  const norm = (exposureValue + 2) / 4;
+  const topPct = (1 - norm) * 100;
+  exposureThumb.style.top = `${topPct}%`;
+  exposureTrack.setAttribute('aria-valuenow', exposureValue.toFixed(1));
+
+  if (exposureValue >= 0) {
+    exposureFill.style.bottom = '50%';
+    exposureFill.style.top = 'auto';
+    exposureFill.style.height = `${(exposureValue / 2) * 50}%`;
+  } else {
+    exposureFill.style.top = '50%';
+    exposureFill.style.bottom = 'auto';
+    exposureFill.style.height = `${(Math.abs(exposureValue) / 2) * 50}%`;
+  }
+}
+
 function resetExposureState() {
   supportsExposureHw = false;
   supportsFocusPointHw = false;
   softBrightness = 1;
-  exposureRange.min = '-2';
-  exposureRange.max = '2';
-  exposureRange.step = '0.1';
-  exposureRange.value = '0';
+  exposureValue = 0;
+  updateExposureVisuals();
   focusUi.hidden = true;
 }
 
@@ -222,39 +241,45 @@ function readCameraCapabilities(stream) {
   torchBtn.disabled = floatingTorchBtn.disabled = !caps.torch;
 
   supportsFocusPointHw = Boolean(caps.pointsOfInterest);
-  if (caps.exposureCompensation && typeof caps.exposureCompensation.min === 'number') {
-    supportsExposureHw = true;
-    exposureRange.min = String(caps.exposureCompensation.min);
-    exposureRange.max = String(caps.exposureCompensation.max);
-    exposureRange.step = String(caps.exposureCompensation.step || 0.1);
-    exposureRange.value = '0';
-  }
+  supportsExposureHw = Boolean(caps.exposureCompensation && typeof caps.exposureCompensation.min === 'number');
 }
 
 async function applyFocusPoint(normX, normY) {
   const track = currentStream?.getVideoTracks()[0];
-  if (!track || !supportsFocusPointHw) return;
+  if (!track) return;
   try {
-    await track.applyConstraints({
-      advanced: [{ focusMode: 'single-shot', pointsOfInterest: [{ x: normX, y: normY }] }]
-    });
+    if (supportsFocusPointHw) {
+      await track.applyConstraints({
+        advanced: [{ focusMode: 'single-shot', pointsOfInterest: [{ x: normX, y: normY }] }]
+      });
+    } else if (typeof track.getCapabilities === 'function' && track.getCapabilities().focusMode?.includes('continuous')) {
+      await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
+    }
   } catch {}
 }
 
 async function applyExposureValue(val) {
-  const num = parseFloat(val);
+  exposureValue = Math.max(-2, Math.min(2, val));
+  updateExposureVisuals();
+
+  softBrightness = Math.max(0.45, Math.min(1.85, 1 + exposureValue * 0.35));
+
   if (supportsExposureHw && currentStream) {
     const track = currentStream.getVideoTracks()[0];
     try {
+      const caps = track.getCapabilities().exposureCompensation;
+      const hwVal = Math.max(caps.min, Math.min(caps.max, (exposureValue / 2) * Math.max(Math.abs(caps.min), Math.abs(caps.max))));
       await track.applyConstraints({
-        advanced: [{ exposureMode: 'manual', exposureCompensation: num }]
+        advanced: [{ exposureMode: 'manual', exposureCompensation: hwVal }]
       });
-      softBrightness = 1;
-      return;
     } catch {}
   }
-  // Fallback por software: mapea [-2, 2] a brillo [0.5, 1.65]
-  softBrightness = Math.max(0.5, Math.min(1.65, 1 + num * 0.28));
+}
+
+function setExposureFromPointer(clientY) {
+  const rect = exposureTrack.getBoundingClientRect();
+  const rel = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+  applyExposureValue(2 - rel * 4);
 }
 
 function showFocusAtClientPos(clientX, clientY) {
@@ -267,22 +292,40 @@ function showFocusAtClientPos(clientX, clientY) {
   focusReticle.style.top = `${y}px`;
   const placeLeft = x > rect.width * 0.72;
   exposureWrap.style.left = `${placeLeft ? x - 48 : x + 48}px`;
-  exposureWrap.style.top = `${Math.max(72, Math.min(rect.height - 72, y))}px`;
+  exposureWrap.style.top = `${Math.max(78, Math.min(rect.height - 78, y))}px`;
 
+  updateExposureVisuals();
   focusUi.hidden = false;
   applyFocusPoint(x / rect.width, y / rect.height);
   scheduleHideFocusUI();
 }
 
-exposureRange.addEventListener('input', () => {
-  applyExposureValue(exposureRange.value);
+exposureTrack.addEventListener('pointerdown', (e) => {
+  e.stopPropagation();
+  draggingExposure = true;
+  exposureTrack.setPointerCapture(e.pointerId);
+  clearTimeout(focusHideTimer);
+  setExposureFromPointer(e.clientY);
+});
+
+exposureTrack.addEventListener('pointermove', (e) => {
+  if (!draggingExposure) return;
+  e.stopPropagation();
+  setExposureFromPointer(e.clientY);
+});
+
+exposureTrack.addEventListener('pointerup', (e) => {
+  if (!draggingExposure) return;
+  e.stopPropagation();
+  draggingExposure = false;
+  exposureTrack.releasePointerCapture(e.pointerId);
   scheduleHideFocusUI();
 });
-exposureRange.addEventListener('pointerdown', (e) => {
-  e.stopPropagation();
-  clearTimeout(focusHideTimer);
+
+exposureTrack.addEventListener('pointercancel', () => {
+  draggingExposure = false;
+  scheduleHideFocusUI();
 });
-exposureRange.addEventListener('pointerup', scheduleHideFocusUI);
 
 // Zoom
 let zoomLevel = 1;
@@ -397,7 +440,6 @@ function setPaletteByStep(step) {
   toastTimer = setTimeout(() => paletteToast.classList.remove('is-visible'), 850);
 }
 
-// Swipe (paletas) y Tap (foco/brillo) sobre el visor
 let touchStartX = null;
 let touchStartY = null;
 canvasFrame.addEventListener('touchstart', (e) => {
@@ -424,14 +466,12 @@ canvasFrame.addEventListener('touchend', (e) => {
   }
 }, { passive: true });
 
-// Click en desktop para probar tap-to-focus
 canvasFrame.addEventListener('click', (e) => {
   if (e.target.closest('#floatingControls, #playPauseBtn, #zoomWrap, #exposureWrap')) return;
   if ('ontouchstart' in window && navigator.maxTouchPoints > 0) return;
   showFocusAtClientPos(e.clientX, e.clientY);
 });
 
-// Instalación PWA
 let deferredInstallPrompt = null;
 const isStandalone = () =>
   window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
