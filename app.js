@@ -69,6 +69,11 @@ const paletteToastName = document.getElementById('paletteToastName');
 const standbyHint = document.getElementById('standbyHint');
 const standbyDot = document.getElementById('standbyDot');
 
+const focusUi = document.getElementById('focusUi');
+const focusReticle = document.getElementById('focusReticle');
+const exposureWrap = document.getElementById('exposureWrap');
+const exposureRange = document.getElementById('exposureRange');
+
 const zoomWrap = document.getElementById('zoomWrap');
 const zoomWheel = document.getElementById('zoomWheel');
 const zoomWheelVal = document.getElementById('zoomWheelVal');
@@ -114,11 +119,11 @@ const recBtn = document.getElementById('recBtn');
 const videoInput = document.getElementById('videoInput');
 
 const MODE_CONFIG = {
-  clean: { p1: 'THRESH', p2: 'MIN AREA', usesBlobToggles: false },
-  blob: { p1: 'THRESH', p2: 'MIN AREA', usesBlobToggles: true },
-  glitch: { p1: 'FREQ', p2: 'SHIFT', usesBlobToggles: false },
-  diff: { p1: 'SENS', p2: 'DECAY', usesBlobToggles: false },
-  ascii: { p1: 'CUTOFF', p2: 'SCALE', usesBlobToggles: false }
+  clean: { p1: 'UMBRAL', p2: 'TAMAÑO', usesBlobToggles: false },
+  blob: { p1: 'UMBRAL', p2: 'TAMAÑO', usesBlobToggles: true },
+  glitch: { p1: 'INTENS', p2: 'DESFASE', usesBlobToggles: false },
+  diff: { p1: 'SENS', p2: 'ESTELA', usesBlobToggles: false },
+  ascii: { p1: 'LUZ', p2: 'ESCALA', usesBlobToggles: false }
 };
 
 const PALETTE_KEYS = ['mono', 'term', 'heat', 'red', 'cyan'];
@@ -188,6 +193,98 @@ let torchOn = false;
 let isFileSource = false;
 let animationId = null;
 
+// Capacidades de foco / exposición
+let supportsExposureHw = false;
+let supportsFocusPointHw = false;
+let softBrightness = 1;
+let focusHideTimer = null;
+
+function scheduleHideFocusUI() {
+  clearTimeout(focusHideTimer);
+  focusHideTimer = setTimeout(() => { focusUi.hidden = true; }, 2800);
+}
+
+function resetExposureState() {
+  supportsExposureHw = false;
+  supportsFocusPointHw = false;
+  softBrightness = 1;
+  exposureRange.min = '-2';
+  exposureRange.max = '2';
+  exposureRange.step = '0.1';
+  exposureRange.value = '0';
+  focusUi.hidden = true;
+}
+
+function readCameraCapabilities(stream) {
+  const track = stream.getVideoTracks()[0];
+  if (!track || typeof track.getCapabilities !== 'function') return;
+  const caps = track.getCapabilities();
+  torchBtn.disabled = floatingTorchBtn.disabled = !caps.torch;
+
+  supportsFocusPointHw = Boolean(caps.pointsOfInterest);
+  if (caps.exposureCompensation && typeof caps.exposureCompensation.min === 'number') {
+    supportsExposureHw = true;
+    exposureRange.min = String(caps.exposureCompensation.min);
+    exposureRange.max = String(caps.exposureCompensation.max);
+    exposureRange.step = String(caps.exposureCompensation.step || 0.1);
+    exposureRange.value = '0';
+  }
+}
+
+async function applyFocusPoint(normX, normY) {
+  const track = currentStream?.getVideoTracks()[0];
+  if (!track || !supportsFocusPointHw) return;
+  try {
+    await track.applyConstraints({
+      advanced: [{ focusMode: 'single-shot', pointsOfInterest: [{ x: normX, y: normY }] }]
+    });
+  } catch {}
+}
+
+async function applyExposureValue(val) {
+  const num = parseFloat(val);
+  if (supportsExposureHw && currentStream) {
+    const track = currentStream.getVideoTracks()[0];
+    try {
+      await track.applyConstraints({
+        advanced: [{ exposureMode: 'manual', exposureCompensation: num }]
+      });
+      softBrightness = 1;
+      return;
+    } catch {}
+  }
+  // Fallback por software: mapea [-2, 2] a brillo [0.5, 1.65]
+  softBrightness = Math.max(0.5, Math.min(1.65, 1 + num * 0.28));
+}
+
+function showFocusAtClientPos(clientX, clientY) {
+  if (video.readyState < 2) return;
+  const rect = canvasFrame.getBoundingClientRect();
+  const x = Math.max(28, Math.min(rect.width - 28, clientX - rect.left));
+  const y = Math.max(56, Math.min(rect.height - 56, clientY - rect.top));
+
+  focusReticle.style.left = `${x}px`;
+  focusReticle.style.top = `${y}px`;
+  const placeLeft = x > rect.width * 0.72;
+  exposureWrap.style.left = `${placeLeft ? x - 48 : x + 48}px`;
+  exposureWrap.style.top = `${Math.max(72, Math.min(rect.height - 72, y))}px`;
+
+  focusUi.hidden = false;
+  applyFocusPoint(x / rect.width, y / rect.height);
+  scheduleHideFocusUI();
+}
+
+exposureRange.addEventListener('input', () => {
+  applyExposureValue(exposureRange.value);
+  scheduleHideFocusUI();
+});
+exposureRange.addEventListener('pointerdown', (e) => {
+  e.stopPropagation();
+  clearTimeout(focusHideTimer);
+});
+exposureRange.addEventListener('pointerup', scheduleHideFocusUI);
+
+// Zoom
 let zoomLevel = 1;
 let backCameraIds = [];
 let activeBackCamIdx = 0;
@@ -300,10 +397,11 @@ function setPaletteByStep(step) {
   toastTimer = setTimeout(() => paletteToast.classList.remove('is-visible'), 850);
 }
 
+// Swipe (paletas) y Tap (foco/brillo) sobre el visor
 let touchStartX = null;
 let touchStartY = null;
 canvasFrame.addEventListener('touchstart', (e) => {
-  if (e.touches.length !== 1 || e.target.closest('#floatingControls, #playPauseBtn, #zoomWrap')) {
+  if (e.touches.length !== 1 || e.target.closest('#floatingControls, #playPauseBtn, #zoomWrap, #exposureWrap')) {
     touchStartX = touchStartY = null;
     return;
   }
@@ -313,13 +411,25 @@ canvasFrame.addEventListener('touchstart', (e) => {
 
 canvasFrame.addEventListener('touchend', (e) => {
   if (touchStartX === null || touchStartY === null) return;
-  const dx = e.changedTouches[0].clientX - touchStartX;
-  const dy = e.changedTouches[0].clientY - touchStartY;
+  const endX = e.changedTouches[0].clientX;
+  const endY = e.changedTouches[0].clientY;
+  const dx = endX - touchStartX;
+  const dy = endY - touchStartY;
   touchStartX = touchStartY = null;
+
   if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.3) {
     setPaletteByStep(dx < 0 ? 1 : -1);
+  } else if (Math.abs(dx) < 12 && Math.abs(dy) < 12) {
+    showFocusAtClientPos(endX, endY);
   }
 }, { passive: true });
+
+// Click en desktop para probar tap-to-focus
+canvasFrame.addEventListener('click', (e) => {
+  if (e.target.closest('#floatingControls, #playPauseBtn, #zoomWrap, #exposureWrap')) return;
+  if ('ontouchstart' in window && navigator.maxTouchPoints > 0) return;
+  showFocusAtClientPos(e.clientX, e.clientY);
+});
 
 // Instalación PWA
 let deferredInstallPrompt = null;
@@ -342,8 +452,8 @@ window.addEventListener('appinstalled', () => {
 const TOUR_KEY = 'dd_filter_tour_skip_v2';
 const BASE_TOUR_STEPS = [
   { title: 'Paletas por swipe', text: 'Deslizá horizontalmente sobre el visor para cambiar de color al instante (MONO, TERM, HEAT, RED, CYAN).' },
-  { title: 'Filtros y sliders', text: 'Elegí BLOB, GLITCH, DIFF o ASCII. Los dos sliders cambian de función según el modo activo.' },
-  { title: 'Zoom en el visor', text: 'Con la cámara activa podés tocar 1x / 2x (o 0.5 si tu celu lo soporta) y mantener apretado para abrir la rueda fina.' },
+  { title: 'Filtros y faders', text: 'Elegí BLOB, GLITCH, DIFF o ASCII. Los dos controles cambian de función según el modo activo.' },
+  { title: 'Foco, brillo y zoom', text: 'Tocá en el visor para enfocar y ajustar el brillo verticalmente. Con la cámara activa también podés usar 1x / 2x.' },
   { title: 'Modo limpio y captura', text: 'Tocá HIDE para ocultar el panel y grabar con flash a mano, o usá el ícono de obturador para guardar un PNG.' }
 ];
 
@@ -641,13 +751,8 @@ function stopStream() {
   torchOn = false;
   syncTorchUI();
   torchBtn.disabled = floatingTorchBtn.disabled = true;
+  resetExposureState();
   if (animationId) { cancelAnimationFrame(animationId); animationId = null; }
-}
-
-function checkTorchSupport(stream) {
-  const track = stream.getVideoTracks()[0];
-  const unsupported = !track || typeof track.getCapabilities !== 'function' || !track.getCapabilities().torch;
-  torchBtn.disabled = floatingTorchBtn.disabled = unsupported;
 }
 
 async function toggleTorch() {
@@ -687,7 +792,7 @@ async function startCamera(deviceId) {
     currentStream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints, audio: false });
     video.srcObject = currentStream;
     await video.play();
-    checkTorchSupport(currentStream);
+    readCameraCapabilities(currentStream);
     if (facingMode === 'environment') detectBackCameras();
     else zoom05Btn.hidden = true;
     standbyHint.hidden = true;
@@ -816,6 +921,7 @@ function drawCover(targetCtx, targetW, targetH) {
     sx += (sw - zsw) / 2; sy += (sh - zsh) / 2; sw = zsw; sh = zsh;
   }
   targetCtx.save();
+  if (softBrightness !== 1) targetCtx.filter = `brightness(${softBrightness.toFixed(2)})`;
   if (!isFileSource && facingMode === 'user') { targetCtx.translate(targetW, 0); targetCtx.scale(-1, 1); }
   targetCtx.drawImage(video, sx, sy, sw, sh, 0, 0, targetW, targetH);
   targetCtx.restore();
