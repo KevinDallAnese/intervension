@@ -174,34 +174,12 @@ button, label {
 .corner.bl { bottom: var(--s1); left: var(--s1); border-width: 0 0 1px 1px; }
 .corner.br { bottom: var(--s1); right: var(--s1); border-width: 0 1px 1px 0; }
 
-/* Focus & Exposure UI */
-.focus-ui {
+/* Brillo / Ganancia UI */
+.exposure-ui {
   position: absolute;
   inset: 0;
   pointer-events: none;
   z-index: 3;
-}
-
-.focus-reticle {
-  position: absolute;
-  width: 56px;
-  height: 56px;
-  border: 1px solid var(--accent);
-  border-radius: 4px;
-  transform: translate(-50%, -50%);
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
-  transition: transform 0.16s ease, opacity 0.2s ease;
-}
-
-.focus-reticle::before {
-  content: '';
-  position: absolute;
-  inset: 50% auto auto 50%;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--accent);
-  transform: translate(-50%, -50%);
 }
 
 .exposure-wrap {
@@ -904,7 +882,7 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .tour-overlay[hidden],
-.focus-ui[hidden],
+.exposure-ui[hidden],
 .standby-hint[hidden],
 .zoom-wrap[hidden],
 .zoom-wheel[hidden],
