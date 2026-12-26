@@ -60,7 +60,7 @@ button, label {
 .brand {
   display: flex;
   align-items: center;
-  gap: var(--s2);
+  gap: 10px;
   min-width: 0;
 }
 
@@ -73,10 +73,27 @@ button, label {
   white-space: nowrap;
 }
 
+.aspect-btn {
+  height: 22px;
+  padding: 0 7px;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+  background: var(--surface-2);
+  border: 1px solid var(--border-hi);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.aspect-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
 .brand-status {
   display: inline-flex;
   align-items: center;
-  gap: var(--s1);
+  gap: 6px;
 }
 
 .rec-dot {
@@ -92,22 +109,34 @@ button, label {
   50% { opacity: 0.2; }
 }
 
-.brand-sub,
 .brand-timer {
   font-size: 10px;
   letter-spacing: 0.1em;
-  color: var(--muted);
-}
-
-.brand-timer {
   color: #f08a8a;
 }
 
 .top-right {
   display: flex;
   align-items: center;
-  gap: var(--s1);
+  gap: 8px;
   flex-shrink: 0;
+}
+
+.vu-meter {
+  width: 28px;
+  height: 6px;
+  border-radius: 999px;
+  background: #1a1a1a;
+  overflow: hidden;
+  border: 1px solid #2b2b2b;
+}
+
+.vu-fill {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: var(--accent);
+  transition: width 0.08s linear;
 }
 
 .telemetry {
@@ -118,9 +147,9 @@ button, label {
   gap: 6px;
 }
 
+.help-btn,
 .collapse-btn {
   height: var(--s3);
-  padding: 0 10px;
   font-size: 9px;
   letter-spacing: 0.12em;
   color: var(--muted);
@@ -128,6 +157,16 @@ button, label {
   border: 1px solid var(--border);
   border-radius: 4px;
   cursor: pointer;
+}
+
+.help-btn {
+  width: var(--s3);
+  font-size: 11px;
+  letter-spacing: 0;
+}
+
+.collapse-btn {
+  padding: 0 10px;
 }
 
 .stage {
@@ -152,6 +191,13 @@ button, label {
   touch-action: pan-y;
 }
 
+.canvas-frame.is-3x4 {
+  aspect-ratio: 3 / 4;
+  height: auto;
+  width: 100%;
+  max-height: 100%;
+}
+
 #output {
   width: 100%;
   height: 100%;
@@ -173,81 +219,6 @@ button, label {
 .corner.tr { top: var(--s1); right: var(--s1); border-width: 1px 1px 0 0; }
 .corner.bl { bottom: var(--s1); left: var(--s1); border-width: 0 0 1px 1px; }
 .corner.br { bottom: var(--s1); right: var(--s1); border-width: 0 1px 1px 0; }
-
-/* Brillo / Ganancia UI */
-.exposure-ui {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 3;
-}
-
-.exposure-wrap {
-  position: absolute;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  transform: translate(-50%, -50%);
-  pointer-events: auto;
-  padding: 8px 6px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.55);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  touch-action: none;
-}
-
-.exposure-icon {
-  color: var(--accent);
-  opacity: 0.9;
-  flex-shrink: 0;
-}
-
-.exposure-track {
-  position: relative;
-  width: 22px;
-  height: 96px;
-  display: flex;
-  justify-content: center;
-  cursor: pointer;
-  touch-action: none;
-}
-
-.exposure-track::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 2px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.2);
-}
-
-.exposure-fill {
-  position: absolute;
-  left: 50%;
-  width: 2px;
-  transform: translateX(-50%);
-  border-radius: 999px;
-  background: var(--accent);
-  bottom: 50%;
-  height: 0%;
-}
-
-.exposure-thumb {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: var(--accent);
-  border: 1.5px solid #000000;
-  transform: translate(-50%, -50%);
-  pointer-events: none;
-}
 
 .standby-hint {
   position: absolute;
@@ -543,7 +514,7 @@ button, label {
   display: flex;
   align-items: center;
   gap: var(--s2);
-  height: var(--s4);
+  height: 28px;
 }
 
 .control-row label {
@@ -622,9 +593,9 @@ input[type="range"]::-moz-range-thumb {
 
 .toggles {
   display: grid;
-  grid-template-columns: repeat(3, 1fr) 1.2fr var(--s4);
+  grid-template-columns: repeat(3, 1fr) 1.2fr var(--s4) var(--s4);
   align-items: center;
-  gap: var(--s1);
+  gap: 6px;
 }
 
 .toggle,
@@ -634,7 +605,7 @@ input[type="range"]::-moz-range-thumb {
   justify-content: center;
   gap: 6px;
   height: var(--s4);
-  padding: 0 var(--s1);
+  padding: 0 6px;
   border: 1px solid var(--border);
   border-radius: 4px;
   font-size: 9px;
@@ -882,7 +853,9 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .tour-overlay[hidden],
-.exposure-ui[hidden],
+.brand-status[hidden],
+.vu-meter[hidden],
+.sep[hidden],
 .standby-hint[hidden],
 .zoom-wrap[hidden],
 .zoom-wheel[hidden],
@@ -890,8 +863,6 @@ input[type="range"]::-moz-range-thumb {
 .floating-controls[hidden],
 .sub-toggles[hidden],
 .play-pause-btn[hidden],
-.rec-dot[hidden],
-.brand-timer[hidden],
 .error-banner[hidden],
 .tour-install[hidden] {
   display: none;
