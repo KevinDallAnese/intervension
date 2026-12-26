@@ -69,8 +69,7 @@ const paletteToastName = document.getElementById('paletteToastName');
 const standbyHint = document.getElementById('standbyHint');
 const standbyDot = document.getElementById('standbyDot');
 
-const focusUi = document.getElementById('focusUi');
-const focusReticle = document.getElementById('focusReticle');
+const exposureUi = document.getElementById('exposureUi');
 const exposureWrap = document.getElementById('exposureWrap');
 const exposureTrack = document.getElementById('exposureTrack');
 const exposureFill = document.getElementById('exposureFill');
@@ -195,16 +194,15 @@ let torchOn = false;
 let isFileSource = false;
 let animationId = null;
 
-// Capacidades de foco / exposición (fader custom + brillo por software)
-let supportsFocusPointHw = false;
+// Brillo / ganancia de señal por software
 let softBrightness = 1;
 let exposureValue = 0;
-let focusHideTimer = null;
+let exposureHideTimer = null;
 let draggingExposure = false;
 
-function scheduleHideFocusUI() {
-  clearTimeout(focusHideTimer);
-  focusHideTimer = setTimeout(() => { focusUi.hidden = true; }, 2800);
+function scheduleHideExposureUI() {
+  clearTimeout(exposureHideTimer);
+  exposureHideTimer = setTimeout(() => { exposureUi.hidden = true; }, 2800);
 }
 
 function updateExposureVisuals() {
@@ -225,11 +223,10 @@ function updateExposureVisuals() {
 }
 
 function resetExposureState() {
-  supportsFocusPointHw = false;
   softBrightness = 1;
   exposureValue = 0;
   updateExposureVisuals();
-  focusUi.hidden = true;
+  exposureUi.hidden = true;
 }
 
 function readCameraCapabilities(stream) {
@@ -237,21 +234,6 @@ function readCameraCapabilities(stream) {
   if (!track || typeof track.getCapabilities !== 'function') return;
   const caps = track.getCapabilities();
   torchBtn.disabled = floatingTorchBtn.disabled = !caps.torch;
-  supportsFocusPointHw = Boolean(caps.pointsOfInterest);
-}
-
-async function applyFocusPoint(normX, normY) {
-  const track = currentStream?.getVideoTracks()[0];
-  if (!track) return;
-  try {
-    if (supportsFocusPointHw) {
-      await track.applyConstraints({
-        advanced: [{ focusMode: 'single-shot', pointsOfInterest: [{ x: normX, y: normY }] }]
-      });
-    } else if (typeof track.getCapabilities === 'function' && track.getCapabilities().focusMode?.includes('continuous')) {
-      await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
-    }
-  } catch {}
 }
 
 function applyExposureValue(val) {
@@ -266,29 +248,24 @@ function setExposureFromPointer(clientY) {
   applyExposureValue(2 - rel * 4);
 }
 
-function showFocusAtClientPos(clientX, clientY) {
+function showExposureAtClientPos(clientX, clientY) {
   if (video.readyState < 2) return;
   const rect = canvasFrame.getBoundingClientRect();
-  const x = Math.max(28, Math.min(rect.width - 28, clientX - rect.left));
-  const y = Math.max(56, Math.min(rect.height - 56, clientY - rect.top));
+  const x = Math.max(36, Math.min(rect.width - 36, clientX - rect.left));
+  const y = Math.max(78, Math.min(rect.height - 78, clientY - rect.top));
 
-  focusReticle.style.left = `${x}px`;
-  focusReticle.style.top = `${y}px`;
-  const placeLeft = x > rect.width * 0.72;
-  exposureWrap.style.left = `${placeLeft ? x - 48 : x + 48}px`;
-  exposureWrap.style.top = `${Math.max(78, Math.min(rect.height - 78, y))}px`;
-
+  exposureWrap.style.left = `${x}px`;
+  exposureWrap.style.top = `${y}px`;
   updateExposureVisuals();
-  focusUi.hidden = false;
-  applyFocusPoint(x / rect.width, y / rect.height);
-  scheduleHideFocusUI();
+  exposureUi.hidden = false;
+  scheduleHideExposureUI();
 }
 
 exposureTrack.addEventListener('pointerdown', (e) => {
   e.stopPropagation();
   draggingExposure = true;
   exposureTrack.setPointerCapture(e.pointerId);
-  clearTimeout(focusHideTimer);
+  clearTimeout(exposureHideTimer);
   setExposureFromPointer(e.clientY);
 });
 
@@ -303,12 +280,12 @@ exposureTrack.addEventListener('pointerup', (e) => {
   e.stopPropagation();
   draggingExposure = false;
   exposureTrack.releasePointerCapture(e.pointerId);
-  scheduleHideFocusUI();
+  scheduleHideExposureUI();
 });
 
 exposureTrack.addEventListener('pointercancel', () => {
   draggingExposure = false;
-  scheduleHideFocusUI();
+  scheduleHideExposureUI();
 });
 
 // Zoom
@@ -446,14 +423,14 @@ canvasFrame.addEventListener('touchend', (e) => {
   if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.3) {
     setPaletteByStep(dx < 0 ? 1 : -1);
   } else if (Math.abs(dx) < 12 && Math.abs(dy) < 12) {
-    showFocusAtClientPos(endX, endY);
+    showExposureAtClientPos(endX, endY);
   }
 }, { passive: true });
 
 canvasFrame.addEventListener('click', (e) => {
   if (e.target.closest('#floatingControls, #playPauseBtn, #zoomWrap, #exposureWrap')) return;
   if ('ontouchstart' in window && navigator.maxTouchPoints > 0) return;
-  showFocusAtClientPos(e.clientX, e.clientY);
+  showExposureAtClientPos(e.clientX, e.clientY);
 });
 
 let deferredInstallPrompt = null;
@@ -477,7 +454,7 @@ const TOUR_KEY = 'dd_filter_tour_skip_v2';
 const BASE_TOUR_STEPS = [
   { title: 'Paletas por swipe', text: 'Deslizá horizontalmente sobre el visor para cambiar de color al instante (MONO, TERM, HEAT, RED, CYAN).' },
   { title: 'Filtros y faders', text: 'Elegí BLOB, GLITCH, DIFF o ASCII. Los dos controles cambian de función según el modo activo.' },
-  { title: 'Foco, brillo y zoom', text: 'Tocá en el visor para enfocar y ajustar el brillo verticalmente. Con la cámara activa también podés usar 1x / 2x.' },
+  { title: 'Brillo y zoom', text: 'Tocá en el visor para abrir el control de brillo/ganancia. Con la cámara activa también podés usar 1x / 2x.' },
   { title: 'Modo limpio y captura', text: 'Tocá HIDE para ocultar el panel y grabar con flash a mano, o usá el ícono de obturador para guardar un PNG.' }
 ];
 
