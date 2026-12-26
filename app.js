@@ -195,8 +195,7 @@ let torchOn = false;
 let isFileSource = false;
 let animationId = null;
 
-// Capacidades de foco / exposición (fader custom + fallback real por software)
-let supportsExposureHw = false;
+// Capacidades de foco / exposición (fader custom + brillo por software)
 let supportsFocusPointHw = false;
 let softBrightness = 1;
 let exposureValue = 0;
@@ -226,7 +225,6 @@ function updateExposureVisuals() {
 }
 
 function resetExposureState() {
-  supportsExposureHw = false;
   supportsFocusPointHw = false;
   softBrightness = 1;
   exposureValue = 0;
@@ -239,9 +237,7 @@ function readCameraCapabilities(stream) {
   if (!track || typeof track.getCapabilities !== 'function') return;
   const caps = track.getCapabilities();
   torchBtn.disabled = floatingTorchBtn.disabled = !caps.torch;
-
   supportsFocusPointHw = Boolean(caps.pointsOfInterest);
-  supportsExposureHw = Boolean(caps.exposureCompensation && typeof caps.exposureCompensation.min === 'number');
 }
 
 async function applyFocusPoint(normX, normY) {
@@ -258,22 +254,10 @@ async function applyFocusPoint(normX, normY) {
   } catch {}
 }
 
-async function applyExposureValue(val) {
+function applyExposureValue(val) {
   exposureValue = Math.max(-2, Math.min(2, val));
   updateExposureVisuals();
-
   softBrightness = Math.max(0.45, Math.min(1.85, 1 + exposureValue * 0.35));
-
-  if (supportsExposureHw && currentStream) {
-    const track = currentStream.getVideoTracks()[0];
-    try {
-      const caps = track.getCapabilities().exposureCompensation;
-      const hwVal = Math.max(caps.min, Math.min(caps.max, (exposureValue / 2) * Math.max(Math.abs(caps.min), Math.abs(caps.max))));
-      await track.applyConstraints({
-        advanced: [{ exposureMode: 'manual', exposureCompensation: hwVal }]
-      });
-    } catch {}
-  }
 }
 
 function setExposureFromPointer(clientY) {
@@ -842,7 +826,9 @@ async function startCamera(deviceId) {
     recBtn.disabled = floatingRecBtn.disabled = snapBtn.disabled = false;
     loop();
   } catch (err) {
-    showError('Error de cámara: ' + err.message);
+    if (err.name !== 'AbortError') {
+      showError('Error de cámara: ' + err.message);
+    }
   }
 }
 
