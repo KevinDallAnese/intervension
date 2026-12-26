@@ -174,6 +174,68 @@ button, label {
 .corner.bl { bottom: var(--s1); left: var(--s1); border-width: 0 0 1px 1px; }
 .corner.br { bottom: var(--s1); right: var(--s1); border-width: 0 1px 1px 0; }
 
+/* Focus & Exposure UI */
+.focus-ui {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.focus-reticle {
+  position: absolute;
+  width: 56px;
+  height: 56px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
+  transition: transform 0.16s ease, opacity 0.2s ease;
+}
+
+.focus-reticle::before {
+  content: '';
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--accent);
+  transform: translate(-50%, -50%);
+}
+
+.exposure-wrap {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  padding: 6px 4px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.48);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.exposure-icon {
+  color: var(--accent);
+  opacity: 0.9;
+  flex-shrink: 0;
+}
+
+.exposure-range {
+  writing-mode: bt-lr;
+  -webkit-appearance: slider-vertical;
+  appearance: slider-vertical;
+  width: 18px;
+  height: 92px;
+  background: transparent;
+  cursor: pointer;
+}
+
 .standby-hint {
   position: absolute;
   inset: 0;
@@ -485,7 +547,7 @@ button, label {
   color: var(--text);
 }
 
-input[type="range"] {
+input[type="range"]:not(.exposure-range) {
   --pct: 50%;
   flex: 1;
   appearance: none;
@@ -496,25 +558,25 @@ input[type="range"] {
   cursor: pointer;
 }
 
-input[type="range"]::-webkit-slider-runnable-track {
+input[type="range"]:not(.exposure-range)::-webkit-slider-runnable-track {
   height: 2px;
   border-radius: 999px;
   background: linear-gradient(to right, var(--accent) 0%, var(--accent) var(--pct), #2a2a2a var(--pct), #2a2a2a 100%);
 }
 
-input[type="range"]::-moz-range-track {
+input[type="range"]:not(.exposure-range)::-moz-range-track {
   height: 2px;
   border-radius: 999px;
   background: #2a2a2a;
 }
 
-input[type="range"]::-moz-range-progress {
+input[type="range"]:not(.exposure-range)::-moz-range-progress {
   height: 2px;
   border-radius: 999px;
   background: var(--accent);
 }
 
-input[type="range"]::-webkit-slider-thumb {
+input[type="range"]:not(.exposure-range)::-webkit-slider-thumb {
   appearance: none;
   -webkit-appearance: none;
   width: 14px;
@@ -525,7 +587,7 @@ input[type="range"]::-webkit-slider-thumb {
   border-radius: 50%;
 }
 
-input[type="range"]::-moz-range-thumb {
+input[type="range"]:not(.exposure-range)::-moz-range-thumb {
   width: 14px;
   height: 14px;
   background: var(--accent);
@@ -678,10 +740,6 @@ input[type="range"]::-moz-range-thumb {
   z-index: 40;
 }
 
-.tour-overlay[hidden] {
-  display: none;
-}
-
 .tour-bubble {
   --rx: 0deg;
   --ry: 0deg;
@@ -795,14 +853,7 @@ input[type="range"]::-moz-range-thumb {
   margin-right: auto;
 }
 
-.tour-install {
-  padding: 0 var(--s2);
-  background: var(--accent);
-  color: #000000;
-  font-weight: 600;
-  border-radius: 4px;
-}
-
+.tour-install,
 .tour-next {
   padding: 0 var(--s2);
   background: var(--accent);
@@ -817,6 +868,8 @@ input[type="range"]::-moz-range-thumb {
   border: 1px solid var(--border-hi);
 }
 
+.tour-overlay[hidden],
+.focus-ui[hidden],
 .standby-hint[hidden],
 .zoom-wrap[hidden],
 .zoom-wheel[hidden],
