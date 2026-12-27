@@ -8,7 +8,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Noto+Sans+Runic&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
@@ -93,16 +93,16 @@
 
     <div class="sliders" id="slidersWrap">
       <div class="control-row">
-        <label for="thresh"><span id="threshLabel">UMBRAL</span> <span id="threshVal">150</span></label>
-        <input type="range" id="thresh" min="15" max="245" value="150">
+        <label for="thresh" id="threshLabelWrap" title="Doble tap para resetear"><span id="threshLabel">UMBRAL</span> <span id="threshVal">150</span></label>
+        <input type="range" id="thresh" min="15" max="245" value="150" data-default="150">
       </div>
       <div class="control-row">
-        <label for="minArea"><span id="areaLabel">TAMAÑO</span> <span id="areaVal">12</span></label>
-        <input type="range" id="minArea" min="2" max="80" value="12">
+        <label for="minArea" id="areaLabelWrap" title="Doble tap para resetear"><span id="areaLabel">TAMAÑO</span> <span id="areaVal">12</span></label>
+        <input type="range" id="minArea" min="2" max="80" value="12" data-default="12">
       </div>
       <div class="control-row">
-        <label for="blend"><span>BLEND</span> <span id="blendVal">100</span></label>
-        <input type="range" id="blend" min="0" max="100" value="100">
+        <label for="blend" id="blendLabelWrap" title="Doble tap para resetear"><span>BLEND</span> <span id="blendVal">100</span></label>
+        <input type="range" id="blend" min="0" max="100" value="100" data-default="100">
       </div>
     </div>
 
@@ -110,6 +110,14 @@
       <label class="toggle toggle-sub" id="toggleLines"><input type="checkbox" id="showLines" checked><span>PLEXUS</span></label>
       <label class="toggle toggle-sub" id="toggleEcho"><input type="checkbox" id="showEcho"><span>ECHO</span></label>
       <label class="toggle toggle-sub" id="toggleMicro"><input type="checkbox" id="showMicro"><span>MICRO</span></label>
+    </div>
+
+    <div class="sub-toggles" id="glitchSubToggles" hidden>
+      <label class="toggle toggle-sub"><input type="checkbox" id="glitchPulse"><span>PULSE</span></label>
+    </div>
+
+    <div class="sub-toggles" id="asciiSubToggles" hidden>
+      <label class="toggle toggle-sub"><input type="checkbox" id="asciiRunes" checked><span>RUNES</span></label>
     </div>
 
     <div class="toggles">
@@ -133,6 +141,12 @@
           <path d="M12 2a7 7 0 0 0-4 12.74V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.26A7 7 0 0 0 12 2z"></path>
         </svg>
       </button>
+    </div>
+
+    <div class="preset-strip" aria-label="Presets">
+      <button class="preset-btn" data-slot="0" type="button">P1</button>
+      <button class="preset-btn" data-slot="1" type="button">P2</button>
+      <button class="preset-btn" data-slot="2" type="button">P3</button>
     </div>
 
     <div class="actions">
