@@ -203,6 +203,43 @@ button, label, input {
 .corner.bl { bottom: var(--s1); left: var(--s1); border-width: 0 0 1px 1px; }
 .corner.br { bottom: var(--s1); right: var(--s1); border-width: 0 1px 1px 0; }
 
+.visor-quick-actions {
+  position: absolute;
+  top: 16px;
+  right: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 4;
+}
+
+.visor-icon-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: rgba(232, 230, 225, 0.85);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.visor-icon-btn.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #000000;
+}
+
+.visor-icon-btn:disabled {
+  opacity: 0.25;
+  cursor: not-allowed;
+}
+
 .standby-hint {
   position: absolute;
   inset: 0;
@@ -397,15 +434,13 @@ button, label, input {
   transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
-.floating-torch-btn.is-active,
-.icon-round-btn.is-active {
+.floating-torch-btn.is-active {
   background: var(--accent);
   border-color: var(--accent);
   color: #000000;
 }
 
-.floating-torch-btn:disabled,
-.icon-round-btn:disabled {
+.floating-torch-btn:disabled {
   opacity: 0.22;
   cursor: not-allowed;
 }
@@ -446,7 +481,7 @@ button, label, input {
   padding: 6px var(--s2) 10px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
 }
 
 .panel.is-collapsed {
@@ -498,7 +533,7 @@ button, label, input {
   display: flex;
   align-items: center;
   gap: var(--s2);
-  height: 28px;
+  height: 26px;
 }
 
 .control-row label {
@@ -521,7 +556,7 @@ input[type="range"] {
   flex: 1;
   appearance: none;
   -webkit-appearance: none;
-  height: 28px;
+  height: 26px;
   background: transparent;
   outline: none;
   cursor: pointer;
@@ -564,17 +599,38 @@ input[type="range"]::-moz-range-thumb {
   border-radius: 50%;
 }
 
+/* Sub-toggles minimalistas sin borde de caja */
 .sub-toggles {
   display: flex;
   justify-content: center;
   align-items: center;
+  gap: 8px;
+  height: 24px;
+  border-bottom: 1px solid var(--border);
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   gap: 6px;
-  height: 26px;
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.toggle input {
+  display: none;
 }
 
 .toggle-sub {
   flex: 1;
-  height: 26px;
+  height: 100%;
+  border-bottom: 1.5px solid transparent;
 }
 
 .toggle-sub.is-full {
@@ -582,99 +638,85 @@ input[type="range"]::-moz-range-thumb {
   flex: 1;
 }
 
+.toggle-sub:has(input:checked) {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
 .toggle.is-disabled {
   opacity: 0.25;
   pointer-events: none;
 }
 
+/* Toggles globales planos */
 .toggles {
   display: grid;
-  grid-template-columns: repeat(3, 1fr) 1.2fr 30px 30px;
+  grid-template-columns: repeat(3, 1fr) 1.2fr;
   align-items: center;
   gap: 6px;
 }
 
-.toggle,
+.toggle-flat {
+  height: 26px;
+  border-radius: 4px;
+  background: transparent;
+}
+
+.toggle-flat:has(input:checked) {
+  color: var(--accent);
+  background: rgba(201, 195, 184, 0.1);
+}
+
 .palette-btn {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 30px;
-  padding: 0 6px;
-  border: 1px solid var(--border);
+  height: 26px;
+  padding: 0 8px;
+  border: none;
   border-radius: 4px;
   font-size: 9px;
   letter-spacing: 0.08em;
-  color: var(--muted);
-  background: transparent;
-  cursor: pointer;
-  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
-}
-
-.palette-btn {
-  border-color: var(--border-hi);
   color: var(--accent);
   background: var(--surface-2);
-}
-
-.icon-round-btn {
-  width: 30px;
-  height: 30px;
-  border-radius: 4px;
-  border: 1px solid var(--border-hi);
-  background: transparent;
-  color: var(--accent);
-  display: flex;
-  align-items: center;
-  justify-content: center;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
-.toggle input {
-  display: none;
-}
-
-.toggle:has(input:checked) {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: rgba(201, 195, 184, 0.08);
-}
-
+/* Presets limpios con subrayado */
 .preset-strip {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
+  gap: 10px;
 }
 
 .preset-btn {
-  height: 24px;
-  padding: 0 6px;
+  height: 22px;
+  padding: 0 4px;
   font-size: 9px;
   letter-spacing: 0.1em;
   color: var(--muted);
   background: transparent;
-  border: 1px dashed var(--border-hi);
-  border-radius: 4px;
+  border: none;
+  border-bottom: 1px dashed var(--border-hi);
   cursor: pointer;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  transition: color 0.15s ease, border-color 0.15s ease;
 }
 
 .preset-btn.is-saved {
-  border-style: solid;
-  border-color: var(--accent);
+  border-bottom-style: solid;
+  border-bottom-color: var(--accent);
   color: var(--accent);
-  background: rgba(201, 195, 184, 0.06);
 }
 
 .actions {
   display: grid;
   grid-template-columns: 0.85fr 0.72fr 1.4fr 0.95fr 0.85fr;
   gap: var(--s1);
+  padding-top: 2px;
 }
 
 .btn-primary,
@@ -735,7 +777,6 @@ input[type="range"]::-moz-range-thumb {
   color: #ffffff;
 }
 
-/* Modal de presets */
 .preset-overlay {
   position: fixed;
   inset: 0;
