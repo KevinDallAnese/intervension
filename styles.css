@@ -570,8 +570,13 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .toggle-sub {
-  min-width: 96px;
+  min-width: 84px;
   height: var(--s3);
+}
+
+.toggle.is-disabled {
+  opacity: 0.25;
+  pointer-events: none;
 }
 
 .toggles {
@@ -837,7 +842,6 @@ input[type="range"]::-moz-range-thumb {
 
 .tour-overlay[hidden],
 .brand-status[hidden],
-.vu-meter[hidden],
 .sep[hidden],
 .standby-hint[hidden],
 .zoom-wrap[hidden],
