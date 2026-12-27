@@ -59,9 +59,9 @@
           <input type="range" id="zoomRange" min="1" max="3" step="0.1" value="1" aria-label="Rueda de zoom">
         </div>
         <div class="zoom-pills" id="zoomPills">
-          <button class="zoom-btn" id="zoom05Btn" data-zoom="0.5" type="button" hidden>0.5</button>
+          <button class="zoom-btn" id="zoom05Btn" data-zoom="0.5" type="button" hidden>0.5x</button>
           <button class="zoom-btn is-active" id="zoom1Btn" data-zoom="1" type="button">1x</button>
-          <button class="zoom-btn" id="zoom2Btn" data-zoom="2" type="button">2</button>
+          <button class="zoom-btn" id="zoom2Btn" data-zoom="2" type="button">2x</button>
         </div>
       </div>
 
@@ -113,11 +113,15 @@
     </div>
 
     <div class="sub-toggles" id="glitchSubToggles" hidden>
-      <label class="toggle toggle-sub"><input type="checkbox" id="glitchPulse"><span>PULSE</span></label>
+      <label class="toggle toggle-sub is-full"><input type="checkbox" id="glitchPulse"><span>PULSE</span></label>
+    </div>
+
+    <div class="sub-toggles" id="diffSubToggles" hidden>
+      <label class="toggle toggle-sub is-full"><input type="checkbox" id="diffHold"><span>HOLD TRAIL</span></label>
     </div>
 
     <div class="sub-toggles" id="asciiSubToggles" hidden>
-      <label class="toggle toggle-sub"><input type="checkbox" id="asciiRunes" checked><span>RUNES</span></label>
+      <label class="toggle toggle-sub is-full"><input type="checkbox" id="asciiRunes" checked><span>RUNES</span></label>
     </div>
 
     <div class="toggles">
