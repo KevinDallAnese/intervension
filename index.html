@@ -168,6 +168,25 @@
     </div>
   </section>
 
+  <!-- Modal de edición de Preset -->
+  <div class="preset-overlay" id="presetOverlay" hidden>
+    <div class="preset-modal" role="dialog" aria-modal="true" aria-labelledby="presetModalTitle">
+      <div class="preset-modal-head">
+        <span class="preset-modal-title" id="presetModalTitle">PRESET P1</span>
+        <span class="preset-modal-summary" id="presetModalSummary">BLOB · MONO</span>
+      </div>
+      <div class="preset-field">
+        <label for="presetNameInput">NOMBRE (MÁX. 10)</label>
+        <input type="text" id="presetNameInput" maxlength="10" placeholder="P1" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="preset-modal-actions">
+        <button id="presetDeleteBtn" class="preset-action-del" type="button" hidden>BORRAR</button>
+        <button id="presetCancelBtn" class="preset-action-cancel" type="button">CANCELAR</button>
+        <button id="presetSaveBtn" class="preset-action-save" type="button">GUARDAR</button>
+      </div>
+    </div>
+  </div>
+
   <div class="tour-overlay" id="tourOverlay" hidden>
     <div class="tour-bubble" id="tourBubble" role="dialog" aria-modal="true" aria-labelledby="tourTitle">
       <div class="tour-header">
