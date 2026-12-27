@@ -50,7 +50,7 @@ button, label, input {
   justify-content: space-between;
   align-items: center;
   padding: var(--s1) var(--s2);
-  min-height: 48px;
+  min-height: 44px;
   background: var(--bg);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
@@ -158,7 +158,7 @@ button, label, input {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--s1);
+  padding: 6px;
   background: var(--bg);
 }
 
@@ -266,17 +266,17 @@ button, label, input {
 .zoom-wrap {
   position: absolute;
   left: 50%;
-  bottom: var(--s2);
+  bottom: 10px;
   transform: translateX(-50%);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--s1);
+  gap: 6px;
   z-index: 4;
 }
 
 .zoom-wrap.is-lifted {
-  bottom: 88px;
+  bottom: 84px;
 }
 
 .zoom-wheel {
@@ -306,8 +306,8 @@ button, label, input {
 .zoom-pills {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px;
+  gap: 2px;
+  padding: 3px;
   border-radius: 999px;
   background: rgba(0, 0, 0, 0.62);
   border: 1px solid rgba(255, 255, 255, 0.12);
@@ -316,14 +316,14 @@ button, label, input {
 }
 
 .zoom-btn {
-  min-width: var(--s4);
-  height: var(--s4);
-  padding: 0 var(--s1);
+  min-width: 28px;
+  height: 28px;
+  padding: 0 7px;
   border-radius: 999px;
   border: none;
   background: transparent;
   color: rgba(232, 230, 225, 0.75);
-  font-size: 10px;
+  font-size: 9px;
   font-weight: 600;
   cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease;
@@ -443,10 +443,10 @@ button, label, input {
   flex-shrink: 0;
   background: var(--surface);
   border-top: 1px solid var(--border);
-  padding: var(--s1) var(--s2) var(--s2);
+  padding: 6px var(--s2) 10px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
 }
 
 .panel.is-collapsed {
@@ -457,14 +457,14 @@ button, label, input {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 4px;
-  padding: 4px;
+  padding: 3px;
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: 6px;
 }
 
 .mode-btn {
-  height: var(--s4);
+  height: 28px;
   font-family: 'Cinzel', Georgia, serif;
   font-size: 10px;
   font-weight: 600;
@@ -485,7 +485,7 @@ button, label, input {
 .sliders {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   transition: opacity 0.15s ease;
 }
 
@@ -498,7 +498,7 @@ button, label, input {
   display: flex;
   align-items: center;
   gap: var(--s2);
-  height: 32px;
+  height: 28px;
 }
 
 .control-row label {
@@ -521,7 +521,7 @@ input[type="range"] {
   flex: 1;
   appearance: none;
   -webkit-appearance: none;
-  height: var(--s4);
+  height: 28px;
   background: transparent;
   outline: none;
   cursor: pointer;
@@ -548,17 +548,17 @@ input[type="range"]::-moz-range-progress {
 input[type="range"]::-webkit-slider-thumb {
   appearance: none;
   -webkit-appearance: none;
-  width: 15px;
-  height: 15px;
-  margin-top: -6.5px;
+  width: 14px;
+  height: 14px;
+  margin-top: -6px;
   background: var(--accent);
   border: 1.5px solid #000000;
   border-radius: 50%;
 }
 
 input[type="range"]::-moz-range-thumb {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
   background: var(--accent);
   border: 1.5px solid #000000;
   border-radius: 50%;
@@ -568,12 +568,18 @@ input[type="range"]::-moz-range-thumb {
   display: flex;
   justify-content: center;
   align-items: center;
-  gap: var(--s1);
+  gap: 6px;
+  height: 26px;
 }
 
 .toggle-sub {
-  min-width: 84px;
-  height: var(--s3);
+  flex: 1;
+  height: 26px;
+}
+
+.toggle-sub.is-full {
+  width: 100%;
+  flex: 1;
 }
 
 .toggle.is-disabled {
@@ -583,7 +589,7 @@ input[type="range"]::-moz-range-thumb {
 
 .toggles {
   display: grid;
-  grid-template-columns: repeat(3, 1fr) 1.2fr var(--s4) var(--s4);
+  grid-template-columns: repeat(3, 1fr) 1.2fr 30px 30px;
   align-items: center;
   gap: 6px;
 }
@@ -594,7 +600,7 @@ input[type="range"]::-moz-range-thumb {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: var(--s4);
+  height: 30px;
   padding: 0 6px;
   border: 1px solid var(--border);
   border-radius: 4px;
@@ -613,9 +619,9 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .icon-round-btn {
-  width: var(--s4);
-  height: var(--s4);
-  border-radius: 50%;
+  width: 30px;
+  height: 30px;
+  border-radius: 4px;
   border: 1px solid var(--border-hi);
   background: transparent;
   color: var(--accent);
@@ -678,7 +684,7 @@ input[type="range"]::-moz-range-thumb {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: var(--s5);
+  height: 36px;
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.12em;
