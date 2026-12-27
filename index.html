@@ -43,6 +43,22 @@
         <span class="corner br"></span>
       </div>
 
+      <div class="visor-quick-actions">
+        <button id="invBtn" class="visor-icon-btn" type="button" aria-label="Invertir luminancia" aria-pressed="false" title="Invertir luma">
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"></circle>
+            <path d="M12 3 A9 9 0 0 1 12 21 Z" fill="currentColor"></path>
+          </svg>
+        </button>
+        <button id="torchBtn" class="visor-icon-btn" type="button" aria-label="Linterna" disabled>
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 18h6"></path>
+            <path d="M10 22h4"></path>
+            <path d="M12 2a7 7 0 0 0-4 12.74V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.26A7 7 0 0 0 12 2z"></path>
+          </svg>
+        </button>
+      </div>
+
       <div class="standby-hint" id="standbyHint">
         <span class="standby-swipe">&larr; &nbsp; SWIPE PALETA &nbsp; &rarr;</span>
         <span class="standby-dot" id="standbyDot"></span>
@@ -125,25 +141,12 @@
     </div>
 
     <div class="toggles">
-      <label class="toggle" id="toggleHud"><input type="checkbox" id="showHud" checked><span>HUD</span></label>
-      <label class="toggle" id="toggleAudio"><input type="checkbox" id="audioToggle"><span>AUDIO</span></label>
-      <label class="toggle" id="toggleUi"><input type="checkbox" id="uiToggle" checked><span>UI</span></label>
+      <label class="toggle toggle-flat" id="toggleHud"><input type="checkbox" id="showHud" checked><span>HUD</span></label>
+      <label class="toggle toggle-flat" id="toggleAudio"><input type="checkbox" id="audioToggle"><span>AUDIO</span></label>
+      <label class="toggle toggle-flat" id="toggleUi"><input type="checkbox" id="uiToggle" checked><span>UI</span></label>
       <button id="paletteBtn" class="palette-btn" type="button" aria-label="Cambiar paleta">
         <span class="palette-dot" id="paletteDot"></span>
         <span id="paletteName">MONO</span>
-      </button>
-      <button id="invBtn" class="icon-round-btn" type="button" aria-label="Invertir luminancia" aria-pressed="false" title="Invertir luma">
-        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-          <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"></circle>
-          <path d="M12 3 A9 9 0 0 1 12 21 Z" fill="currentColor"></path>
-        </svg>
-      </button>
-      <button id="torchBtn" class="icon-round-btn" type="button" aria-label="Linterna" disabled>
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M9 18h6"></path>
-          <path d="M10 22h4"></path>
-          <path d="M12 2a7 7 0 0 0-4 12.74V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.26A7 7 0 0 0 12 2z"></path>
-        </svg>
       </button>
     </div>
 
@@ -172,7 +175,6 @@
     </div>
   </section>
 
-  <!-- Modal de edición de Preset -->
   <div class="preset-overlay" id="presetOverlay" hidden>
     <div class="preset-modal" role="dialog" aria-modal="true" aria-labelledby="presetModalTitle">
       <div class="preset-modal-head">
@@ -214,6 +216,6 @@
   </div>
 
   <video id="video" playsinline autoplay loop muted hidden></video>
-  <script src="./app.js"></script>
+  <script type="module" src="./js/main.js"></script>
 </body>
 </html>
