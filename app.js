@@ -116,6 +116,14 @@ const zoom05Btn = document.getElementById('zoom05Btn');
 const zoom1Btn = document.getElementById('zoom1Btn');
 const zoom2Btn = document.getElementById('zoom2Btn');
 
+const presetOverlay = document.getElementById('presetOverlay');
+const presetModalTitle = document.getElementById('presetModalTitle');
+const presetModalSummary = document.getElementById('presetModalSummary');
+const presetNameInput = document.getElementById('presetNameInput');
+const presetDeleteBtn = document.getElementById('presetDeleteBtn');
+const presetCancelBtn = document.getElementById('presetCancelBtn');
+const presetSaveBtn = document.getElementById('presetSaveBtn');
+
 const tourOverlay = document.getElementById('tourOverlay');
 const tourBubble = document.getElementById('tourBubble');
 const tourStepEl = document.getElementById('tourStep');
@@ -333,20 +341,63 @@ invBtn.addEventListener('click', () => {
   invBtn.setAttribute('aria-pressed', String(invertLuma));
 });
 
-// Presets en localStorage (tap carga, mantener apretado guarda)
+// Presets en localStorage con modal de edición, nombre (máx. 10) y borrado
 const PRESETS_KEY = 'dd_filter_presets_v1';
 let savedPresets = [null, null, null];
+let editingPresetSlot = null;
+
 try {
   const raw = JSON.parse(localStorage.getItem(PRESETS_KEY));
   if (Array.isArray(raw)) savedPresets = raw.slice(0, 3);
 } catch {}
 
-function syncPresetButtonsUI() {
-  presetBtns.forEach((btn, i) => btn.classList.toggle('is-saved', Boolean(savedPresets[i])));
+function persistPresets() {
+  try { localStorage.setItem(PRESETS_KEY, JSON.stringify(savedPresets)); } catch {}
 }
 
-function savePreset(slot) {
+function getCurrentStateSummary() {
+  const pal = PALETTES[paletteKey].name;
+  if (mode === null) return `RAW · ${pal}`;
+  if (mode === 'blob') {
+    const extra = showMicro.checked ? 'MICRO' : (showLines.checked ? 'PLEXUS' : 'STD');
+    return `BLOB · ${extra} · ${pal}`;
+  }
+  if (mode === 'glitch') return `GLITCH${glitchPulse.checked ? ' · PULSE' : ''} · ${pal}`;
+  if (mode === 'ascii') return `ASCII${asciiRunes.checked ? ' · RUNES' : ''} · ${pal}`;
+  return `${mode.toUpperCase()} · ${pal}`;
+}
+
+function syncPresetButtonsUI() {
+  presetBtns.forEach((btn, i) => {
+    const p = savedPresets[i];
+    btn.classList.toggle('is-saved', Boolean(p));
+    btn.textContent = p ? (p.name || `P${i + 1}`) : `P${i + 1}`;
+  });
+}
+
+function openPresetModal(slot) {
+  editingPresetSlot = slot;
+  const existing = savedPresets[slot];
+  presetModalTitle.textContent = existing ? `EDITAR P${slot + 1}` : `GUARDAR P${slot + 1}`;
+  presetModalSummary.textContent = getCurrentStateSummary();
+  presetNameInput.value = existing?.name || '';
+  presetNameInput.placeholder = `P${slot + 1}`;
+  presetDeleteBtn.hidden = !existing;
+  presetSaveBtn.textContent = existing ? 'SOBRESCRIBIR' : 'GUARDAR';
+  presetOverlay.hidden = false;
+  haptic(18);
+  setTimeout(() => presetNameInput.focus(), 60);
+}
+
+function closePresetModal() {
+  presetOverlay.hidden = true;
+  editingPresetSlot = null;
+}
+
+function savePreset(slot, rawName) {
+  const cleanName = (rawName || '').trim().toUpperCase().slice(0, 10) || `P${slot + 1}`;
   savedPresets[slot] = {
+    name: cleanName,
     mode,
     paletteIdx,
     thresh: threshInput.value,
@@ -359,16 +410,24 @@ function savePreset(slot) {
     asciiRunes: asciiRunes.checked,
     invertLuma
   };
-  try { localStorage.setItem(PRESETS_KEY, JSON.stringify(savedPresets)); } catch {}
+  persistPresets();
   syncPresetButtonsUI();
-  haptic(25);
-  showToast(`P${slot + 1} GUARDADO`);
+  haptic(22);
+  showToast(`${cleanName} GUARDADO`);
+}
+
+function deletePreset(slot) {
+  savedPresets[slot] = null;
+  persistPresets();
+  syncPresetButtonsUI();
+  haptic(14);
+  showToast(`P${slot + 1} BORRADO`);
 }
 
 function loadPreset(slot) {
   const p = savedPresets[slot];
   if (!p) {
-    savePreset(slot);
+    openPresetModal(slot);
     return;
   }
   mode = p.mode;
@@ -408,23 +467,46 @@ function loadPreset(slot) {
   trackedBlobs = [];
   prevLuma = null;
   haptic(14);
-  showToast(`P${slot + 1} · ${pal.name}`, pal.fg);
+  showToast(`${p.name || `P${slot + 1}`} · ${pal.name}`, pal.fg);
 }
+
+presetSaveBtn.addEventListener('click', () => {
+  if (editingPresetSlot === null) return;
+  savePreset(editingPresetSlot, presetNameInput.value);
+  closePresetModal();
+});
+
+presetDeleteBtn.addEventListener('click', () => {
+  if (editingPresetSlot === null) return;
+  deletePreset(editingPresetSlot);
+  closePresetModal();
+});
+
+presetCancelBtn.addEventListener('click', closePresetModal);
+
+presetNameInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && editingPresetSlot !== null) {
+    savePreset(editingPresetSlot, presetNameInput.value);
+    closePresetModal();
+  } else if (e.key === 'Escape') {
+    closePresetModal();
+  }
+});
 
 presetBtns.forEach(btn => {
   const slot = Number(btn.dataset.slot);
   let holdTimer = null;
-  let didSave = false;
+  let didOpenModal = false;
   btn.addEventListener('pointerdown', () => {
-    didSave = false;
+    didOpenModal = false;
     holdTimer = setTimeout(() => {
-      didSave = true;
-      savePreset(slot);
+      didOpenModal = true;
+      openPresetModal(slot);
     }, 550);
   });
   btn.addEventListener('pointerup', () => {
     clearTimeout(holdTimer);
-    if (!didSave) loadPreset(slot);
+    if (!didOpenModal) loadPreset(slot);
   });
   btn.addEventListener('pointercancel', () => clearTimeout(holdTimer));
 });
@@ -590,7 +672,7 @@ window.addEventListener('appinstalled', () => {
 const TOUR_KEY = 'dd_filter_tour_skip_v3';
 const BASE_TOUR_STEPS = [
   { title: 'Paletas por swipe', text: 'Deslizá horizontalmente sobre el visor para cambiar de color al instante (MONO, TERM, HEAT, RED, CYAN).' },
-  { title: 'Runas y presets', text: 'Probá RUNES en modo ASCII o PULSE en GLITCH. Tocá P1/P2/P3 para cargar un preset o mantené apretado para guardarlo.' },
+  { title: 'Runas y presets', text: 'Probá RUNES en ASCII o PULSE en GLITCH. Tocá P1/P2/P3 para cargar un preset o mantené apretado para editarlo, nombrarlo o borrarlo.' },
   { title: 'Doble tap y 3:4', text: 'Hacé doble tap en UMBRAL, TAMAÑO o BLEND para resetear. Tocá 9:16 arriba para cambiar a 3:4.' },
   { title: 'Modo limpio y captura', text: 'Tocá HIDE para grabar en vivo con la pantalla libre, o usá el ícono de obturador para guardar un PNG.' }
 ];
@@ -778,7 +860,6 @@ if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
 }
 
-// Auto-arranque si el navegador ya concedió permiso de cámara
 if (navigator.permissions?.query) {
   navigator.permissions.query({ name: 'camera' }).then(res => {
     if (res.state === 'granted' && !currentStream && !isFileSource) {
@@ -1092,7 +1173,6 @@ function drawCover(targetCtx, targetW, targetH, forceInvert) {
   targetCtx.drawImage(video, sx, sy, sw, sh, 0, 0, targetW, targetH);
   targetCtx.restore();
 
-  // Inversión nativa con difference (mucho más rápida que ctx.filter)
   if (forceInvert && targetCtx !== procCtx) {
     targetCtx.save();
     targetCtx.globalCompositeOperation = 'difference';
@@ -1257,14 +1337,12 @@ function drawHudOverlay(targetCtx, b, pal) {
   targetCtx.restore();
 }
 
-// UI exportada minimalista y transparente (sin franjas negras opacas)
 function drawUiOverlay(targetCtx, baseThresh, baseParam, pal) {
   targetCtx.save();
   const accent = pal.fg;
   const pad = 42;
   const cLen = 30;
 
-  // Esquinas finas
   targetCtx.strokeStyle = pal.hud;
   targetCtx.lineWidth = 2;
   targetCtx.beginPath();
@@ -1274,11 +1352,9 @@ function drawUiOverlay(targetCtx, baseThresh, baseParam, pal) {
   targetCtx.moveTo(OUT_W - pad - cLen, OUT_H - pad); targetCtx.lineTo(OUT_W - pad, OUT_H - pad); targetCtx.lineTo(OUT_W - pad, OUT_H - pad - cLen);
   targetCtx.stroke();
 
-  // Sombra sutil para legibilidad sobre cualquier fondo
   targetCtx.shadowColor = 'rgba(0, 0, 0, 0.78)';
   targetCtx.shadowBlur = 8;
 
-  // Cabecera flotante
   targetCtx.fillStyle = accent;
   targetCtx.font = '600 28px Cinzel, Georgia, serif';
   targetCtx.fillText('D.D FILTER', pad + 18, pad + 42);
@@ -1292,7 +1368,6 @@ function drawUiOverlay(targetCtx, baseThresh, baseParam, pal) {
     : `${modeLabel} · ${pal.name}`;
   targetCtx.fillText(rightTelemetry, OUT_W - pad - 18, pad + 38);
 
-  // Pie flotante mínimo
   targetCtx.textAlign = 'left';
   targetCtx.font = '16px monospace';
   targetCtx.fillStyle = 'rgba(255, 255, 255, 0.65)';
@@ -1317,7 +1392,6 @@ function loop() {
     const shouldAnalyze = (frameCounter % ANALYZE_EVERY === 0);
     frameCounter++;
 
-    // Pulso de inversión reactivo a graves fuertes
     const bassInvertPulse = audioToggle.checked && b.low > 0.78;
     const effectiveInvert = bassInvertPulse ? !invertLuma : invertLuma;
 
