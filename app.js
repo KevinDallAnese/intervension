@@ -13,7 +13,7 @@ const recCtx = recCanvas.getContext('2d');
 const fxCanvas = document.createElement('canvas');
 const fxCtx = fxCanvas.getContext('2d');
 
-const PROC_W = 96;
+let PROC_W = 96;
 let PROC_H = 170;
 const procCanvas = document.createElement('canvas');
 const procCtx = procCanvas.getContext('2d', { willReadFrequently: true });
@@ -22,9 +22,26 @@ let trailBuffer = new Float32Array(PROC_W * PROC_H);
 let diffImgData = procCtx.createImageData(PROC_W, PROC_H);
 let prevLuma = null;
 
+function applyProcDimensions() {
+  const useMicroGrid = mode === 'blob' && showMicro.checked;
+  const nextW = useMicroGrid ? 128 : 96;
+  const nextH = aspectMode === '9:16'
+    ? (useMicroGrid ? 226 : 170)
+    : (useMicroGrid ? 170 : 128);
+
+  if (nextW === PROC_W && nextH === PROC_H && procCanvas.width === nextW && procCanvas.height === nextH) return;
+
+  PROC_W = nextW;
+  PROC_H = nextH;
+  procCanvas.width = PROC_W;
+  procCanvas.height = PROC_H;
+  trailBuffer = new Float32Array(PROC_W * PROC_H);
+  diffImgData = procCtx.createImageData(PROC_W, PROC_H);
+  prevLuma = null;
+}
+
 function applyCanvasDimensions() {
   OUT_H = aspectMode === '9:16' ? 1920 : 1440;
-  PROC_H = aspectMode === '9:16' ? 170 : 128;
 
   canvas.width = OUT_W;
   canvas.height = OUT_H;
@@ -32,12 +49,8 @@ function applyCanvasDimensions() {
   recCanvas.height = OUT_H;
   fxCanvas.width = OUT_W;
   fxCanvas.height = OUT_H;
-  procCanvas.width = PROC_W;
-  procCanvas.height = PROC_H;
 
-  trailBuffer = new Float32Array(PROC_W * PROC_H);
-  diffImgData = procCtx.createImageData(PROC_W, PROC_H);
-  prevLuma = null;
+  applyProcDimensions();
   trackedBlobs = [];
   canvasFrame.classList.toggle('is-3x4', aspectMode === '3:4');
   aspectBtn.textContent = aspectMode;
@@ -241,8 +254,8 @@ let frameCounter = 0;
 const ANALYZE_EVERY = 3;
 const MAX_TRAIL = 4;
 const MAX_BLOBS = 8;
-const MAX_MICRO_BLOBS = 38;
-const MAX_MICRO_LABELS = 18;
+const MAX_MICRO_BLOBS = 60;
+const MAX_MICRO_LABELS = 20;
 const MAX_PLEXUS_DIST = 0.42;
 const ECHO_MAX_DIM = 260;
 const ECHO_MAX_VIEW_AREA = 0.35;
@@ -268,6 +281,7 @@ function syncMicroUI() {
 
 showMicro.addEventListener('change', () => {
   syncMicroUI();
+  applyProcDimensions();
   trackedBlobs = [];
 });
 
@@ -287,7 +301,6 @@ invBtn.addEventListener('click', () => {
   invBtn.setAttribute('aria-pressed', String(invertLuma));
 });
 
-// Zoom
 let zoomLevel = 1;
 let backCameraIds = [];
 let activeBackCamIdx = 0;
@@ -635,6 +648,7 @@ function applyModeConfig(nextMode) {
   areaLabel.textContent = cfg.p2;
   blobSubToggles.hidden = !cfg.usesBlobToggles;
   slidersWrap.classList.toggle('is-inactive', nextMode === null);
+  applyProcDimensions();
   updateTelemetryVisibility();
 }
 
@@ -764,7 +778,6 @@ async function startCamera(deviceId) {
     return;
   }
 
-  // Pedir resolución nativa en landscape para evitar downgrade automático a 720p/480p
   const videoConstraints = deviceId
     ? { deviceId: { exact: deviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } }
     : { facingMode: { ideal: facingMode }, width: { ideal: 1920 }, height: { ideal: 1080 } };
@@ -958,12 +971,12 @@ function getLumaArray(imgData) {
 
 function findBlobs(luma, threshold, minArea, isMicro) {
   const len = PROC_W * PROC_H;
-  const maxBlobArea = isMicro ? Math.floor(len * 0.04) : Math.floor(len * 0.22);
+  const maxBlobArea = isMicro ? Math.floor(len * 0.008) : Math.floor(len * 0.22);
   const limit = isMicro ? MAX_MICRO_BLOBS : MAX_BLOBS;
   const mask = new Uint8Array(len);
   const visited = new Uint8Array(len);
   const scaledMinArea = isMicro
-    ? Math.max(1, Math.round(minArea * 0.12))
+    ? 1
     : Math.max(2, Math.round(minArea * 0.45));
 
   for (let i = 0; i < len; i++) if (luma[i] >= threshold) mask[i] = 1;
@@ -1000,7 +1013,7 @@ function findBlobs(luma, threshold, minArea, isMicro) {
     }
   }
   if (blobs.length > limit) {
-    blobs.sort((a, b) => b.area - a.area);
+    blobs.sort((a, b) => isMicro ? a.area - b.area : b.area - a.area);
     blobs.length = limit;
   }
   return blobs;
@@ -1234,18 +1247,25 @@ function loop() {
       ctx.globalAlpha = blendAlpha;
 
       if (isMicro) {
-        // Estética micro-blobs: sin plexus ni echo, trazos finos e IDs compactos sin caja
         ctx.strokeStyle = pal.fg;
         ctx.fillStyle = pal.fg;
         ctx.lineWidth = 1.4;
-        ctx.font = '13px monospace';
+        ctx.font = '12px monospace';
+        ctx.beginPath();
         for (let i = 0; i < trackedBlobs.length; i++) {
           const bl = trackedBlobs[i];
           const bx = bl.x * OUT_W, by = bl.y * OUT_H, bw = bl.w * OUT_W, bh = bl.h * OUT_H;
-          ctx.strokeRect(bx, by, bw, bh);
-          if (i < MAX_MICRO_LABELS) {
-            ctx.fillText(String(bl.id), bx + 2, Math.max(14, by - 4));
-          }
+          const arm = Math.max(4, Math.min(10, Math.min(bw, bh) * 0.45));
+          ctx.moveTo(bx, by + arm); ctx.lineTo(bx, by); ctx.lineTo(bx + arm, by);
+          ctx.moveTo(bx + bw - arm, by); ctx.lineTo(bx + bw, by); ctx.lineTo(bx + bw, by + arm);
+          ctx.moveTo(bx, by + bh - arm); ctx.lineTo(bx, by + bh); ctx.lineTo(bx + arm, by + bh);
+          ctx.moveTo(bx + bw - arm, by + bh); ctx.lineTo(bx + bw, by + bh); ctx.lineTo(bx + bw, by + bh - arm);
+        }
+        ctx.stroke();
+
+        for (let i = 0; i < Math.min(trackedBlobs.length, MAX_MICRO_LABELS); i++) {
+          const bl = trackedBlobs[i];
+          ctx.fillText(String(bl.id), bl.x * OUT_W + 2, Math.max(14, bl.y * OUT_H - 4));
         }
       } else {
         ctx.strokeStyle = `rgba(${pal.trailRgb}, 0.22)`;
