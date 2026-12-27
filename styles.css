@@ -446,7 +446,7 @@ button, label {
   padding: var(--s1) var(--s2) var(--s2);
   display: flex;
   flex-direction: column;
-  gap: var(--s1);
+  gap: 6px;
 }
 
 .panel.is-collapsed {
@@ -485,6 +485,7 @@ button, label {
 .sliders {
   display: flex;
   flex-direction: column;
+  gap: 2px;
   transition: opacity 0.15s ease;
 }
 
@@ -497,7 +498,7 @@ button, label {
   display: flex;
   align-items: center;
   gap: var(--s2);
-  height: 28px;
+  height: 32px;
 }
 
 .control-row label {
@@ -508,6 +509,7 @@ button, label {
   display: flex;
   justify-content: space-between;
   flex-shrink: 0;
+  cursor: pointer;
 }
 
 .control-row label span:last-child {
@@ -519,7 +521,7 @@ input[type="range"] {
   flex: 1;
   appearance: none;
   -webkit-appearance: none;
-  height: var(--s3);
+  height: var(--s4);
   background: transparent;
   outline: none;
   cursor: pointer;
@@ -546,17 +548,17 @@ input[type="range"]::-moz-range-progress {
 input[type="range"]::-webkit-slider-thumb {
   appearance: none;
   -webkit-appearance: none;
-  width: 14px;
-  height: 14px;
-  margin-top: -6px;
+  width: 15px;
+  height: 15px;
+  margin-top: -6.5px;
   background: var(--accent);
   border: 1.5px solid #000000;
   border-radius: 50%;
 }
 
 input[type="range"]::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
   background: var(--accent);
   border: 1.5px solid #000000;
   border-radius: 50%;
@@ -632,6 +634,31 @@ input[type="range"]::-moz-range-thumb {
   border-color: var(--accent);
   color: var(--accent);
   background: rgba(201, 195, 184, 0.08);
+}
+
+.preset-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.preset-btn {
+  height: 24px;
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+  background: transparent;
+  border: 1px dashed var(--border-hi);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.preset-btn.is-saved {
+  border-style: solid;
+  border-color: var(--accent);
+  color: var(--accent);
+  background: rgba(201, 195, 184, 0.06);
 }
 
 .actions {
