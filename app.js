@@ -254,8 +254,9 @@ let frameCounter = 0;
 const ANALYZE_EVERY = 3;
 const MAX_TRAIL = 4;
 const MAX_BLOBS = 8;
-const MAX_MICRO_BLOBS = 60;
+const MAX_MICRO_BLOBS = 45;
 const MAX_MICRO_LABELS = 20;
+const MICRO_MIN_BOX_PX = 16;
 const MAX_PLEXUS_DIST = 0.42;
 const ECHO_MAX_DIM = 260;
 const ECHO_MAX_VIEW_AREA = 0.35;
@@ -971,12 +972,12 @@ function getLumaArray(imgData) {
 
 function findBlobs(luma, threshold, minArea, isMicro) {
   const len = PROC_W * PROC_H;
-  const maxBlobArea = isMicro ? Math.floor(len * 0.008) : Math.floor(len * 0.22);
+  const maxBlobArea = isMicro ? Math.floor(len * 0.015) : Math.floor(len * 0.22);
   const limit = isMicro ? MAX_MICRO_BLOBS : MAX_BLOBS;
   const mask = new Uint8Array(len);
   const visited = new Uint8Array(len);
   const scaledMinArea = isMicro
-    ? 1
+    ? Math.max(2, Math.round(minArea * 0.25))
     : Math.max(2, Math.round(minArea * 0.45));
 
   for (let i = 0; i < len; i++) if (luma[i] >= threshold) mask[i] = 1;
@@ -1013,7 +1014,7 @@ function findBlobs(luma, threshold, minArea, isMicro) {
     }
   }
   if (blobs.length > limit) {
-    blobs.sort((a, b) => isMicro ? a.area - b.area : b.area - a.area);
+    blobs.sort((a, b) => b.area - a.area);
     blobs.length = limit;
   }
   return blobs;
@@ -1021,7 +1022,7 @@ function findBlobs(luma, threshold, minArea, isMicro) {
 
 function updateTracking(detections, echoSourceCanvas, isMicro) {
   const limit = isMicro ? MAX_MICRO_BLOBS : MAX_BLOBS;
-  const maxDist = isMicro ? 0.12 : 0.18;
+  const maxDist = isMicro ? 0.14 : 0.18;
   const matched = new Set();
   for (const tb of trackedBlobs) {
     let bestIdx = -1, bestDist = maxDist;
@@ -1041,7 +1042,7 @@ function updateTracking(detections, echoSourceCanvas, isMicro) {
       matched.add(bestIdx);
     } else tb.lost++;
   }
-  trackedBlobs = trackedBlobs.filter(tb => tb.lost <= (isMicro ? 2 : 4));
+  trackedBlobs = trackedBlobs.filter(tb => tb.lost <= (isMicro ? 3 : 4));
   for (let i = 0; i < detections.length; i++) {
     if (!matched.has(i) && trackedBlobs.length < limit) {
       const det = detections[i];
@@ -1249,23 +1250,18 @@ function loop() {
       if (isMicro) {
         ctx.strokeStyle = pal.fg;
         ctx.fillStyle = pal.fg;
-        ctx.lineWidth = 1.4;
-        ctx.font = '12px monospace';
-        ctx.beginPath();
+        ctx.lineWidth = 2;
+        ctx.font = '13px monospace';
         for (let i = 0; i < trackedBlobs.length; i++) {
           const bl = trackedBlobs[i];
-          const bx = bl.x * OUT_W, by = bl.y * OUT_H, bw = bl.w * OUT_W, bh = bl.h * OUT_H;
-          const arm = Math.max(4, Math.min(10, Math.min(bw, bh) * 0.45));
-          ctx.moveTo(bx, by + arm); ctx.lineTo(bx, by); ctx.lineTo(bx + arm, by);
-          ctx.moveTo(bx + bw - arm, by); ctx.lineTo(bx + bw, by); ctx.lineTo(bx + bw, by + arm);
-          ctx.moveTo(bx, by + bh - arm); ctx.lineTo(bx, by + bh); ctx.lineTo(bx + arm, by + bh);
-          ctx.moveTo(bx + bw - arm, by + bh); ctx.lineTo(bx + bw, by + bh); ctx.lineTo(bx + bw, by + bh - arm);
-        }
-        ctx.stroke();
-
-        for (let i = 0; i < Math.min(trackedBlobs.length, MAX_MICRO_LABELS); i++) {
-          const bl = trackedBlobs[i];
-          ctx.fillText(String(bl.id), bl.x * OUT_W + 2, Math.max(14, bl.y * OUT_H - 4));
+          const bw = Math.max(MICRO_MIN_BOX_PX, bl.w * OUT_W);
+          const bh = Math.max(MICRO_MIN_BOX_PX, bl.h * OUT_H);
+          const bx = bl.cx * OUT_W - bw * 0.5;
+          const by = bl.cy * OUT_H - bh * 0.5;
+          ctx.strokeRect(bx, by, bw, bh);
+          if (i < MAX_MICRO_LABELS) {
+            ctx.fillText(String(bl.id), bx + 1, Math.max(14, by - 4));
+          }
         }
       } else {
         ctx.strokeStyle = `rgba(${pal.trailRgb}, 0.22)`;
