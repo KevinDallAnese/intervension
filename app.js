@@ -110,6 +110,8 @@ const tourNextBtn = document.getElementById('tourNextBtn');
 const modeBtns = document.querySelectorAll('.mode-btn');
 const slidersWrap = document.getElementById('slidersWrap');
 const blobSubToggles = document.getElementById('blobSubToggles');
+const toggleLines = document.getElementById('toggleLines');
+const toggleEcho = document.getElementById('toggleEcho');
 const threshInput = document.getElementById('thresh');
 const minAreaInput = document.getElementById('minArea');
 const blendInput = document.getElementById('blend');
@@ -122,6 +124,7 @@ const blendVal = document.getElementById('blendVal');
 const showLines = document.getElementById('showLines');
 const showHud = document.getElementById('showHud');
 const showEcho = document.getElementById('showEcho');
+const showMicro = document.getElementById('showMicro');
 const audioToggle = document.getElementById('audioToggle');
 const uiToggle = document.getElementById('uiToggle');
 const invBtn = document.getElementById('invBtn');
@@ -238,6 +241,8 @@ let frameCounter = 0;
 const ANALYZE_EVERY = 3;
 const MAX_TRAIL = 4;
 const MAX_BLOBS = 8;
+const MAX_MICRO_BLOBS = 38;
+const MAX_MICRO_LABELS = 18;
 const MAX_PLEXUS_DIST = 0.42;
 const ECHO_MAX_DIM = 260;
 const ECHO_MAX_VIEW_AREA = 0.35;
@@ -250,7 +255,24 @@ function updateTelemetryVisibility() {
   blobCountEl.hidden = !showBlobs;
 }
 
+function syncMicroUI() {
+  const isMicro = showMicro.checked;
+  toggleLines.classList.toggle('is-disabled', isMicro);
+  toggleEcho.classList.toggle('is-disabled', isMicro);
+  showLines.disabled = isMicro;
+  showEcho.disabled = isMicro;
+  if (isMicro) {
+    for (const tb of trackedBlobs) tb.snap = null;
+  }
+}
+
+showMicro.addEventListener('change', () => {
+  syncMicroUI();
+  trackedBlobs = [];
+});
+
 applyCanvasDimensions();
+syncMicroUI();
 
 aspectBtn.addEventListener('click', () => {
   if (isRecording) return;
@@ -742,9 +764,10 @@ async function startCamera(deviceId) {
     return;
   }
 
+  // Pedir resolución nativa en landscape para evitar downgrade automático a 720p/480p
   const videoConstraints = deviceId
-    ? { deviceId: { exact: deviceId }, width: { ideal: 1080 }, height: { ideal: 1920 } }
-    : { facingMode: { ideal: facingMode }, width: { ideal: 1080 }, height: { ideal: 1920 } };
+    ? { deviceId: { exact: deviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+    : { facingMode: { ideal: facingMode }, width: { ideal: 1920 }, height: { ideal: 1080 } };
 
   try {
     currentStream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints, audio: false });
@@ -933,12 +956,16 @@ function getLumaArray(imgData) {
   return luma;
 }
 
-function findBlobs(luma, threshold, minArea) {
+function findBlobs(luma, threshold, minArea, isMicro) {
   const len = PROC_W * PROC_H;
-  const maxBlobArea = Math.floor(len * 0.22);
+  const maxBlobArea = isMicro ? Math.floor(len * 0.04) : Math.floor(len * 0.22);
+  const limit = isMicro ? MAX_MICRO_BLOBS : MAX_BLOBS;
   const mask = new Uint8Array(len);
   const visited = new Uint8Array(len);
-  const scaledMinArea = Math.max(2, Math.round(minArea * 0.45));
+  const scaledMinArea = isMicro
+    ? Math.max(1, Math.round(minArea * 0.12))
+    : Math.max(2, Math.round(minArea * 0.45));
+
   for (let i = 0; i < len; i++) if (luma[i] >= threshold) mask[i] = 1;
 
   const blobs = [];
@@ -972,17 +999,19 @@ function findBlobs(luma, threshold, minArea) {
       }
     }
   }
-  if (blobs.length > MAX_BLOBS) {
+  if (blobs.length > limit) {
     blobs.sort((a, b) => b.area - a.area);
-    blobs.length = MAX_BLOBS;
+    blobs.length = limit;
   }
   return blobs;
 }
 
-function updateTracking(detections, echoSourceCanvas) {
+function updateTracking(detections, echoSourceCanvas, isMicro) {
+  const limit = isMicro ? MAX_MICRO_BLOBS : MAX_BLOBS;
+  const maxDist = isMicro ? 0.12 : 0.18;
   const matched = new Set();
   for (const tb of trackedBlobs) {
-    let bestIdx = -1, bestDist = 0.18;
+    let bestIdx = -1, bestDist = maxDist;
     for (let i = 0; i < detections.length; i++) {
       if (matched.has(i)) continue;
       const d = Math.hypot(tb.cx - detections[i].cx, tb.cy - detections[i].cy);
@@ -991,18 +1020,20 @@ function updateTracking(detections, echoSourceCanvas) {
     if (bestIdx !== -1) {
       const det = detections[bestIdx];
       Object.assign(tb, det, { lost: 0 });
-      tb.trail.push({ x: det.cx, y: det.cy });
-      if (tb.trail.length > MAX_TRAIL) tb.trail.shift();
+      if (!isMicro) {
+        tb.trail.push({ x: det.cx, y: det.cy });
+        if (tb.trail.length > MAX_TRAIL) tb.trail.shift();
+      }
       if (echoSourceCanvas && !tb.snap) tb.snap = captureBlobEcho(det, echoSourceCanvas);
       matched.add(bestIdx);
     } else tb.lost++;
   }
-  trackedBlobs = trackedBlobs.filter(tb => tb.lost <= 4);
+  trackedBlobs = trackedBlobs.filter(tb => tb.lost <= (isMicro ? 2 : 4));
   for (let i = 0; i < detections.length; i++) {
-    if (!matched.has(i) && trackedBlobs.length < MAX_BLOBS) {
+    if (!matched.has(i) && trackedBlobs.length < limit) {
       const det = detections[i];
       trackedBlobs.push({
-        id: nextId++, ...det, trail: [{ x: det.cx, y: det.cy }], lost: 0,
+        id: nextId++, ...det, trail: isMicro ? [] : [{ x: det.cx, y: det.cy }], lost: 0,
         snap: echoSourceCanvas ? captureBlobEcho(det, echoSourceCanvas) : null
       });
     }
@@ -1124,7 +1155,9 @@ function drawUiOverlay(targetCtx, baseThresh, baseParam, pal) {
   targetCtx.globalAlpha = 1;
 
   const tags = cfg.usesBlobToggles
-    ? [['PLEXUS', showLines.checked], ['ECHO', showEcho.checked], ['HUD', showHud.checked], ['AUDIO', audioToggle.checked]]
+    ? (showMicro.checked
+        ? [['MICRO', true], ['HUD', showHud.checked], ['AUDIO', audioToggle.checked]]
+        : [['PLEXUS', showLines.checked], ['ECHO', showEcho.checked], ['HUD', showHud.checked], ['AUDIO', audioToggle.checked]])
     : [['HUD', showHud.checked], ['AUDIO', audioToggle.checked]];
   const tagW = (OUT_W - 72 - gap * (tags.length - 1)) / tags.length;
   targetCtx.font = '600 18px monospace';
@@ -1185,64 +1218,82 @@ function loop() {
       for (let y = 0; y < OUT_H; y += 6) ctx.fillRect(0, y, OUT_W, 2);
       ctx.restore();
     } else if (mode === 'blob') {
-      const useEcho = showEcho.checked;
+      const isMicro = showMicro.checked;
+      const useEcho = !isMicro && showEcho.checked;
       if (shouldAnalyze) {
         drawCover(procCtx, PROC_W, PROC_H);
         const luma = getLumaArray(procCtx.getImageData(0, 0, PROC_W, PROC_H));
-        const blobs = findBlobs(luma, Math.max(15, baseThresh - Math.round(b.low * 60)), baseParam);
+        const blobs = findBlobs(luma, Math.max(15, baseThresh - Math.round(b.low * 60)), baseParam, isMicro);
         if (useEcho) { drawCover(fxCtx, OUT_W, OUT_H); if (isCyan) applyCyanotypeGrade(fxCtx); }
-        updateTracking(blobs, useEcho ? fxCanvas : null);
+        updateTracking(blobs, useEcho ? fxCanvas : null, isMicro);
       }
       drawCover(ctx, OUT_W, OUT_H);
       if (isCyan) applyCyanotypeGrade(ctx);
 
       ctx.save();
       ctx.globalAlpha = blendAlpha;
-      ctx.strokeStyle = `rgba(${pal.trailRgb}, 0.22)`;
-      ctx.lineWidth = 1.5 + b.mid * 2;
-      for (const bl of trackedBlobs) {
-        if (bl.trail.length > 1) {
-          ctx.beginPath();
-          ctx.moveTo(bl.trail[0].x * OUT_W, bl.trail[0].y * OUT_H);
-          for (let i = 1; i < bl.trail.length; i++) ctx.lineTo(bl.trail[i].x * OUT_W, bl.trail[i].y * OUT_H);
-          ctx.stroke();
-        }
-      }
-      if (showLines.checked && trackedBlobs.length > 1) {
-        ctx.strokeStyle = pal.line;
-        ctx.lineWidth = 1.5 + b.mid * 3;
-        ctx.beginPath();
+
+      if (isMicro) {
+        // Estética micro-blobs: sin plexus ni echo, trazos finos e IDs compactos sin caja
+        ctx.strokeStyle = pal.fg;
+        ctx.fillStyle = pal.fg;
+        ctx.lineWidth = 1.4;
+        ctx.font = '13px monospace';
         for (let i = 0; i < trackedBlobs.length; i++) {
-          for (let j = i + 1; j < trackedBlobs.length; j++) {
-            if (Math.hypot(trackedBlobs[i].cx - trackedBlobs[j].cx, trackedBlobs[i].cy - trackedBlobs[j].cy) <= MAX_PLEXUS_DIST) {
-              ctx.moveTo(trackedBlobs[i].cx * OUT_W, trackedBlobs[i].cy * OUT_H);
-              ctx.lineTo(trackedBlobs[j].cx * OUT_W, trackedBlobs[j].cy * OUT_H);
-            }
+          const bl = trackedBlobs[i];
+          const bx = bl.x * OUT_W, by = bl.y * OUT_H, bw = bl.w * OUT_W, bh = bl.h * OUT_H;
+          ctx.strokeRect(bx, by, bw, bh);
+          if (i < MAX_MICRO_LABELS) {
+            ctx.fillText(String(bl.id), bx + 2, Math.max(14, by - 4));
           }
         }
-        ctx.stroke();
-      }
-      const showCoords = trackedBlobs.length <= 4;
-      const jitter = audioToggle.checked ? b.high * 8 : 0;
-      for (const bl of trackedBlobs) {
-        const bx = bl.x * OUT_W, by = bl.y * OUT_H, bw = bl.w * OUT_W, bh = bl.h * OUT_H;
-        if (useEcho && bl.snap && bl.w * bl.h <= ECHO_MAX_VIEW_AREA) {
-          ctx.save(); ctx.globalAlpha = 0.88 * blendAlpha; drawImageCover(ctx, bl.snap, bx, by, bw, bh); ctx.restore();
+      } else {
+        ctx.strokeStyle = `rgba(${pal.trailRgb}, 0.22)`;
+        ctx.lineWidth = 1.5 + b.mid * 2;
+        for (const bl of trackedBlobs) {
+          if (bl.trail.length > 1) {
+            ctx.beginPath();
+            ctx.moveTo(bl.trail[0].x * OUT_W, bl.trail[0].y * OUT_H);
+            for (let i = 1; i < bl.trail.length; i++) ctx.lineTo(bl.trail[i].x * OUT_W, bl.trail[i].y * OUT_H);
+            ctx.stroke();
+          }
         }
-        ctx.strokeStyle = pal.fg;
-        ctx.lineWidth = 2.5 + b.low * 4;
-        ctx.strokeRect(bx, by, bw, bh);
-        const jx = (Math.random() - 0.5) * jitter, jy = (Math.random() - 0.5) * jitter;
-        const label = `ID ${bl.id}`;
-        ctx.font = '24px monospace';
-        const labelTop = Math.max(118, by - 32 + jy);
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.68)';
-        ctx.fillRect(bx + jx - 2, labelTop, ctx.measureText(label).width + 10, 28);
-        ctx.fillStyle = pal.fg;
-        ctx.fillText(label, bx + jx + 3, labelTop + 22);
-        if (showCoords) {
-          ctx.font = '18px monospace';
-          ctx.fillText(`${bl.cx.toFixed(2)}, ${bl.cy.toFixed(2)}`, bx + jx, by + bh + 22 + jy);
+        if (showLines.checked && trackedBlobs.length > 1) {
+          ctx.strokeStyle = pal.line;
+          ctx.lineWidth = 1.5 + b.mid * 3;
+          ctx.beginPath();
+          for (let i = 0; i < trackedBlobs.length; i++) {
+            for (let j = i + 1; j < trackedBlobs.length; j++) {
+              if (Math.hypot(trackedBlobs[i].cx - trackedBlobs[j].cx, trackedBlobs[i].cy - trackedBlobs[j].cy) <= MAX_PLEXUS_DIST) {
+                ctx.moveTo(trackedBlobs[i].cx * OUT_W, trackedBlobs[i].cy * OUT_H);
+                ctx.lineTo(trackedBlobs[j].cx * OUT_W, trackedBlobs[j].cy * OUT_H);
+              }
+            }
+          }
+          ctx.stroke();
+        }
+        const showCoords = trackedBlobs.length <= 4;
+        const jitter = audioToggle.checked ? b.high * 8 : 0;
+        for (const bl of trackedBlobs) {
+          const bx = bl.x * OUT_W, by = bl.y * OUT_H, bw = bl.w * OUT_W, bh = bl.h * OUT_H;
+          if (useEcho && bl.snap && bl.w * bl.h <= ECHO_MAX_VIEW_AREA) {
+            ctx.save(); ctx.globalAlpha = 0.88 * blendAlpha; drawImageCover(ctx, bl.snap, bx, by, bw, bh); ctx.restore();
+          }
+          ctx.strokeStyle = pal.fg;
+          ctx.lineWidth = 2.5 + b.low * 4;
+          ctx.strokeRect(bx, by, bw, bh);
+          const jx = (Math.random() - 0.5) * jitter, jy = (Math.random() - 0.5) * jitter;
+          const label = `ID ${bl.id}`;
+          ctx.font = '24px monospace';
+          const labelTop = Math.max(118, by - 32 + jy);
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.68)';
+          ctx.fillRect(bx + jx - 2, labelTop, ctx.measureText(label).width + 10, 28);
+          ctx.fillStyle = pal.fg;
+          ctx.fillText(label, bx + jx + 3, labelTop + 22);
+          if (showCoords) {
+            ctx.font = '18px monospace';
+            ctx.fillText(`${bl.cx.toFixed(2)}, ${bl.cy.toFixed(2)}`, bx + jx, by + bh + 22 + jy);
+          }
         }
       }
       ctx.restore();
