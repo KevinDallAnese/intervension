@@ -20,6 +20,9 @@ const procCtx = procCanvas.getContext('2d', { willReadFrequently: true });
 
 let trailBuffer = new Float32Array(PROC_W * PROC_H);
 let diffImgData = procCtx.createImageData(PROC_W, PROC_H);
+let blobMask = new Uint8Array(PROC_W * PROC_H);
+let blobVisited = new Uint8Array(PROC_W * PROC_H);
+const blobStack = [];
 let prevLuma = null;
 
 function applyProcDimensions() {
@@ -35,8 +38,11 @@ function applyProcDimensions() {
   PROC_H = nextH;
   procCanvas.width = PROC_W;
   procCanvas.height = PROC_H;
-  trailBuffer = new Float32Array(PROC_W * PROC_H);
+  const len = PROC_W * PROC_H;
+  trailBuffer = new Float32Array(len);
   diffImgData = procCtx.createImageData(PROC_W, PROC_H);
+  blobMask = new Uint8Array(len);
+  blobVisited = new Uint8Array(len);
   prevLuma = null;
 }
 
@@ -123,6 +129,8 @@ const tourNextBtn = document.getElementById('tourNextBtn');
 const modeBtns = document.querySelectorAll('.mode-btn');
 const slidersWrap = document.getElementById('slidersWrap');
 const blobSubToggles = document.getElementById('blobSubToggles');
+const glitchSubToggles = document.getElementById('glitchSubToggles');
+const asciiSubToggles = document.getElementById('asciiSubToggles');
 const toggleLines = document.getElementById('toggleLines');
 const toggleEcho = document.getElementById('toggleEcho');
 const threshInput = document.getElementById('thresh');
@@ -133,11 +141,16 @@ const areaLabel = document.getElementById('areaLabel');
 const threshVal = document.getElementById('threshVal');
 const areaVal = document.getElementById('areaVal');
 const blendVal = document.getElementById('blendVal');
+const threshLabelWrap = document.getElementById('threshLabelWrap');
+const areaLabelWrap = document.getElementById('areaLabelWrap');
+const blendLabelWrap = document.getElementById('blendLabelWrap');
 
 const showLines = document.getElementById('showLines');
 const showHud = document.getElementById('showHud');
 const showEcho = document.getElementById('showEcho');
 const showMicro = document.getElementById('showMicro');
+const glitchPulse = document.getElementById('glitchPulse');
+const asciiRunes = document.getElementById('asciiRunes');
 const audioToggle = document.getElementById('audioToggle');
 const uiToggle = document.getElementById('uiToggle');
 const invBtn = document.getElementById('invBtn');
@@ -145,6 +158,7 @@ const torchBtn = document.getElementById('torchBtn');
 const paletteBtn = document.getElementById('paletteBtn');
 const paletteDot = document.getElementById('paletteDot');
 const paletteName = document.getElementById('paletteName');
+const presetBtns = document.querySelectorAll('.preset-btn');
 
 const camBtn = document.getElementById('camBtn');
 const switchBtn = document.getElementById('switchBtn');
@@ -220,6 +234,20 @@ let toastTimer = null;
 rebuildPaletteLut(PALETTES[paletteKey]);
 paletteDot.style.background = standbyDot.style.background = PALETTES[paletteKey].fg;
 
+function showToast(label, color) {
+  paletteToastName.textContent = label;
+  paletteToastDot.style.background = color || PALETTES[paletteKey].fg;
+  paletteToast.classList.add('is-visible');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => paletteToast.classList.remove('is-visible'), 900);
+}
+
+function haptic(ms = 14) {
+  if (navigator.vibrate) {
+    try { navigator.vibrate(ms); } catch {}
+  }
+}
+
 let mode = 'blob';
 let invertLuma = false;
 let facingMode = 'environment';
@@ -262,6 +290,7 @@ const ECHO_MAX_DIM = 260;
 const ECHO_MAX_VIEW_AREA = 0.35;
 let nextId = 1;
 let trackedBlobs = [];
+let glitchBurstFrames = 0;
 
 function updateTelemetryVisibility() {
   const showBlobs = mode === 'blob';
@@ -292,16 +321,134 @@ syncMicroUI();
 aspectBtn.addEventListener('click', () => {
   if (isRecording) return;
   aspectMode = aspectMode === '9:16' ? '3:4' : '9:16';
+  haptic(10);
   applyCanvasDimensions();
 });
 
 invBtn.addEventListener('click', () => {
   invertLuma = !invertLuma;
   prevLuma = null;
+  haptic(10);
   invBtn.classList.toggle('is-active', invertLuma);
   invBtn.setAttribute('aria-pressed', String(invertLuma));
 });
 
+// Presets en localStorage (tap carga, mantener apretado guarda)
+const PRESETS_KEY = 'dd_filter_presets_v1';
+let savedPresets = [null, null, null];
+try {
+  const raw = JSON.parse(localStorage.getItem(PRESETS_KEY));
+  if (Array.isArray(raw)) savedPresets = raw.slice(0, 3);
+} catch {}
+
+function syncPresetButtonsUI() {
+  presetBtns.forEach((btn, i) => btn.classList.toggle('is-saved', Boolean(savedPresets[i])));
+}
+
+function savePreset(slot) {
+  savedPresets[slot] = {
+    mode,
+    paletteIdx,
+    thresh: threshInput.value,
+    minArea: minAreaInput.value,
+    blend: blendInput.value,
+    showLines: showLines.checked,
+    showEcho: showEcho.checked,
+    showMicro: showMicro.checked,
+    glitchPulse: glitchPulse.checked,
+    asciiRunes: asciiRunes.checked,
+    invertLuma
+  };
+  try { localStorage.setItem(PRESETS_KEY, JSON.stringify(savedPresets)); } catch {}
+  syncPresetButtonsUI();
+  haptic(25);
+  showToast(`P${slot + 1} GUARDADO`);
+}
+
+function loadPreset(slot) {
+  const p = savedPresets[slot];
+  if (!p) {
+    savePreset(slot);
+    return;
+  }
+  mode = p.mode;
+  modeBtns.forEach(b => {
+    const active = b.dataset.mode === mode;
+    b.classList.toggle('is-active', active);
+    b.setAttribute('aria-selected', String(active));
+  });
+  paletteIdx = p.paletteIdx ?? 0;
+  paletteKey = PALETTE_KEYS[paletteIdx];
+  const pal = PALETTES[paletteKey];
+  paletteName.textContent = pal.name;
+  paletteDot.style.background = standbyDot.style.background = pal.fg;
+  rebuildPaletteLut(pal);
+
+  threshInput.value = p.thresh;
+  minAreaInput.value = p.minArea;
+  blendInput.value = p.blend;
+  threshVal.textContent = p.thresh;
+  areaVal.textContent = p.minArea;
+  blendVal.textContent = p.blend;
+  updateSliderFill(threshInput);
+  updateSliderFill(minAreaInput);
+  updateSliderFill(blendInput);
+
+  showLines.checked = Boolean(p.showLines);
+  showEcho.checked = Boolean(p.showEcho);
+  showMicro.checked = Boolean(p.showMicro);
+  glitchPulse.checked = Boolean(p.glitchPulse);
+  asciiRunes.checked = p.asciiRunes !== false;
+  invertLuma = Boolean(p.invertLuma);
+  invBtn.classList.toggle('is-active', invertLuma);
+  invBtn.setAttribute('aria-pressed', String(invertLuma));
+
+  syncMicroUI();
+  applyModeConfig(mode);
+  trackedBlobs = [];
+  prevLuma = null;
+  haptic(14);
+  showToast(`P${slot + 1} · ${pal.name}`, pal.fg);
+}
+
+presetBtns.forEach(btn => {
+  const slot = Number(btn.dataset.slot);
+  let holdTimer = null;
+  let didSave = false;
+  btn.addEventListener('pointerdown', () => {
+    didSave = false;
+    holdTimer = setTimeout(() => {
+      didSave = true;
+      savePreset(slot);
+    }, 550);
+  });
+  btn.addEventListener('pointerup', () => {
+    clearTimeout(holdTimer);
+    if (!didSave) loadPreset(slot);
+  });
+  btn.addEventListener('pointercancel', () => clearTimeout(holdTimer));
+});
+syncPresetButtonsUI();
+
+// Doble tap en etiquetas para resetear slider
+function bindSliderReset(labelEl, inputEl, valEl) {
+  let lastTap = 0;
+  labelEl.addEventListener('click', () => {
+    const now = performance.now();
+    if (now - lastTap < 320) {
+      inputEl.value = inputEl.dataset.default;
+      valEl.textContent = inputEl.value;
+      updateSliderFill(inputEl);
+      haptic(10);
+    }
+    lastTap = now;
+  });
+}
+bindSliderReset(threshLabelWrap, threshInput, threshVal);
+bindSliderReset(areaLabelWrap, minAreaInput, areaVal);
+bindSliderReset(blendLabelWrap, blendInput, blendVal);
+
+// Zoom
 let zoomLevel = 1;
 let backCameraIds = [];
 let activeBackCamIdx = 0;
@@ -393,14 +540,12 @@ function setPaletteByStep(step) {
   paletteIdx = (paletteIdx + step + total) % total;
   paletteKey = PALETTE_KEYS[paletteIdx];
   const pal = PALETTES[paletteKey];
-  paletteName.textContent = paletteToastName.textContent = pal.name;
-  paletteDot.style.background = standbyDot.style.background = paletteToastDot.style.background = pal.fg;
+  paletteName.textContent = pal.name;
+  paletteDot.style.background = standbyDot.style.background = pal.fg;
   rebuildPaletteLut(pal);
   for (const tb of trackedBlobs) tb.snap = null;
-
-  paletteToast.classList.add('is-visible');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => paletteToast.classList.remove('is-visible'), 850);
+  haptic(12);
+  showToast(pal.name, pal.fg);
 }
 
 let touchStartX = null;
@@ -445,9 +590,9 @@ window.addEventListener('appinstalled', () => {
 const TOUR_KEY = 'dd_filter_tour_skip_v3';
 const BASE_TOUR_STEPS = [
   { title: 'Paletas por swipe', text: 'Deslizá horizontalmente sobre el visor para cambiar de color al instante (MONO, TERM, HEAT, RED, CYAN).' },
-  { title: 'Filtros y blend', text: 'Elegí BLOB, GLITCH, DIFF o ASCII. Usá BLEND para mezclar el efecto sobre la cámara y el círculo mitad blanco/negro para invertir la luz.' },
-  { title: 'Formato 9:16 / 3:4', text: 'Tocá el botón 9:16 arriba a la izquierda para cambiar a 3:4 y aprovechar el lente completo del celular.' },
-  { title: 'Modo limpio y captura', text: 'Tocá HIDE para ocultar el panel y grabar en vivo, o usá el ícono de obturador para guardar un PNG.' }
+  { title: 'Runas y presets', text: 'Probá RUNES en modo ASCII o PULSE en GLITCH. Tocá P1/P2/P3 para cargar un preset o mantené apretado para guardarlo.' },
+  { title: 'Doble tap y 3:4', text: 'Hacé doble tap en UMBRAL, TAMAÑO o BLEND para resetear. Tocá 9:16 arriba para cambiar a 3:4.' },
+  { title: 'Modo limpio y captura', text: 'Tocá HIDE para grabar en vivo con la pantalla libre, o usá el ícono de obturador para guardar un PNG.' }
 ];
 
 function getTourSteps() {
@@ -633,6 +778,15 @@ if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
 }
 
+// Auto-arranque si el navegador ya concedió permiso de cámara
+if (navigator.permissions?.query) {
+  navigator.permissions.query({ name: 'camera' }).then(res => {
+    if (res.state === 'granted' && !currentStream && !isFileSource) {
+      startCamera();
+    }
+  }).catch(() => {});
+}
+
 collapseBtn.addEventListener('click', () => {
   const collapsed = controlPanel.classList.toggle('is-collapsed');
   collapseBtn.textContent = collapsed ? 'SHOW' : 'HIDE';
@@ -648,6 +802,8 @@ function applyModeConfig(nextMode) {
   threshLabel.textContent = cfg.p1;
   areaLabel.textContent = cfg.p2;
   blobSubToggles.hidden = !cfg.usesBlobToggles;
+  glitchSubToggles.hidden = nextMode !== 'glitch';
+  asciiSubToggles.hidden = nextMode !== 'ascii';
   slidersWrap.classList.toggle('is-inactive', nextMode === null);
   applyProcDimensions();
   updateTelemetryVisibility();
@@ -681,6 +837,7 @@ modeBtns.forEach(btn => {
       b.classList.toggle('is-active', active);
       b.setAttribute('aria-selected', String(active));
     });
+    haptic(10);
     applyModeConfig(mode);
     if (mode === 'diff') { trailBuffer.fill(0); prevLuma = null; }
   });
@@ -850,11 +1007,12 @@ playPauseBtn.addEventListener('click', () => {
 });
 
 snapBtn.addEventListener('click', () => {
-  if (video.readyState < 2) return;
+  if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
   recCtx.drawImage(canvas, 0, 0, OUT_W, OUT_H);
   if (uiToggle.checked) {
     drawUiOverlay(recCtx, parseInt(threshInput.value, 10), parseInt(minAreaInput.value, 10), PALETTES[paletteKey]);
   }
+  haptic(18);
   const a = document.createElement('a');
   a.download = `dd-filter-${Date.now()}.png`;
   a.href = recCanvas.toDataURL('image/png');
@@ -895,6 +1053,7 @@ function toggleRecording() {
     mediaRecorder.start();
     isRecording = true;
     aspectBtn.disabled = true;
+    haptic(22);
     recBtn.textContent = 'STOP';
     recBtn.classList.add('is-recording');
     floatingRecBtn.classList.add('is-recording');
@@ -903,6 +1062,7 @@ function toggleRecording() {
     mediaRecorder.stop();
     isRecording = false;
     aspectBtn.disabled = false;
+    haptic(14);
     recBtn.textContent = 'REC';
     recBtn.classList.remove('is-recording');
     floatingRecBtn.classList.remove('is-recording');
@@ -913,7 +1073,7 @@ function toggleRecording() {
 recBtn.addEventListener('click', toggleRecording);
 floatingRecBtn.addEventListener('click', toggleRecording);
 
-function drawCover(targetCtx, targetW, targetH) {
+function drawCover(targetCtx, targetW, targetH, forceInvert) {
   const vw = video.videoWidth;
   const vh = video.videoHeight;
   if (!vw || !vh) return;
@@ -928,12 +1088,18 @@ function drawCover(targetCtx, targetW, targetH) {
     sx += (sw - zsw) / 2; sy += (sh - zsh) / 2; sw = zsw; sh = zsh;
   }
   targetCtx.save();
-  if (invertLuma && targetCtx !== procCtx) {
-    targetCtx.filter = 'invert(1)';
-  }
   if (!isFileSource && facingMode === 'user') { targetCtx.translate(targetW, 0); targetCtx.scale(-1, 1); }
   targetCtx.drawImage(video, sx, sy, sw, sh, 0, 0, targetW, targetH);
   targetCtx.restore();
+
+  // Inversión nativa con difference (mucho más rápida que ctx.filter)
+  if (forceInvert && targetCtx !== procCtx) {
+    targetCtx.save();
+    targetCtx.globalCompositeOperation = 'difference';
+    targetCtx.fillStyle = '#ffffff';
+    targetCtx.fillRect(0, 0, targetW, targetH);
+    targetCtx.restore();
+  }
 }
 
 function applyCyanotypeGrade(targetCtx) {
@@ -958,14 +1124,14 @@ function captureBlobEcho(det, sourceCanvas) {
   return snap;
 }
 
-function getLumaArray(imgData) {
+function getLumaArray(imgData, effectiveInvert) {
   const d = imgData.data;
   const len = PROC_W * PROC_H;
   const luma = new Uint8Array(len);
   for (let i = 0; i < len; i++) {
     const idx = i * 4;
     const v = d[idx] * 0.299 + d[idx + 1] * 0.587 + d[idx + 2] * 0.114;
-    luma[i] = invertLuma ? 255 - v : v;
+    luma[i] = effectiveInvert ? 255 - v : v;
   }
   return luma;
 }
@@ -974,34 +1140,34 @@ function findBlobs(luma, threshold, minArea, isMicro) {
   const len = PROC_W * PROC_H;
   const maxBlobArea = isMicro ? Math.floor(len * 0.015) : Math.floor(len * 0.22);
   const limit = isMicro ? MAX_MICRO_BLOBS : MAX_BLOBS;
-  const mask = new Uint8Array(len);
-  const visited = new Uint8Array(len);
   const scaledMinArea = isMicro
     ? Math.max(2, Math.round(minArea * 0.25))
     : Math.max(2, Math.round(minArea * 0.45));
 
-  for (let i = 0; i < len; i++) if (luma[i] >= threshold) mask[i] = 1;
+  blobMask.fill(0);
+  blobVisited.fill(0);
+  for (let i = 0; i < len; i++) if (luma[i] >= threshold) blobMask[i] = 1;
 
   const blobs = [];
-  const stack = [];
   for (let y = 0; y < PROC_H; y++) {
     for (let x = 0; x < PROC_W; x++) {
       const i = y * PROC_W + x;
-      if (mask[i] && !visited[i]) {
+      if (blobMask[i] && !blobVisited[i]) {
         let minX = x, maxX = x, minY = y, maxY = y, sumX = 0, sumY = 0, area = 0;
-        stack.push(i);
-        visited[i] = 1;
-        while (stack.length > 0) {
-          const curr = stack.pop();
+        blobStack.length = 0;
+        blobStack.push(i);
+        blobVisited[i] = 1;
+        while (blobStack.length > 0) {
+          const curr = blobStack.pop();
           const cx = curr % PROC_W;
           const cy = (curr - cx) / PROC_W;
           area++; sumX += cx; sumY += cy;
           if (cx < minX) minX = cx; if (cx > maxX) maxX = cx;
           if (cy < minY) minY = cy; if (cy > maxY) maxY = cy;
-          if (cx > 0 && mask[curr - 1] && !visited[curr - 1]) { visited[curr - 1] = 1; stack.push(curr - 1); }
-          if (cx < PROC_W - 1 && mask[curr + 1] && !visited[curr + 1]) { visited[curr + 1] = 1; stack.push(curr + 1); }
-          if (cy > 0 && mask[curr - PROC_W] && !visited[curr - PROC_W]) { visited[curr - PROC_W] = 1; stack.push(curr - PROC_W); }
-          if (cy < PROC_H - 1 && mask[curr + PROC_W] && !visited[curr + PROC_W]) { visited[curr + PROC_W] = 1; stack.push(curr + PROC_W); }
+          if (cx > 0 && blobMask[curr - 1] && !blobVisited[curr - 1]) { blobVisited[curr - 1] = 1; blobStack.push(curr - 1); }
+          if (cx < PROC_W - 1 && blobMask[curr + 1] && !blobVisited[curr + 1]) { blobVisited[curr + 1] = 1; blobStack.push(curr + 1); }
+          if (cy > 0 && blobMask[curr - PROC_W] && !blobVisited[curr - PROC_W]) { blobVisited[curr - PROC_W] = 1; blobStack.push(curr - PROC_W); }
+          if (cy < PROC_H - 1 && blobMask[curr + PROC_W] && !blobVisited[curr + PROC_W]) { blobVisited[curr + PROC_W] = 1; blobStack.push(curr + PROC_W); }
         }
         if (area >= scaledMinArea && area <= maxBlobArea) {
           blobs.push({
@@ -1091,103 +1257,57 @@ function drawHudOverlay(targetCtx, b, pal) {
   targetCtx.restore();
 }
 
+// UI exportada minimalista y transparente (sin franjas negras opacas)
 function drawUiOverlay(targetCtx, baseThresh, baseParam, pal) {
   targetCtx.save();
-  const cfg = MODE_CONFIG[mode || 'clean'];
-  const topH = 98, botH = 290, accent = pal.fg;
+  const accent = pal.fg;
+  const pad = 42;
+  const cLen = 30;
 
-  targetCtx.fillStyle = 'rgba(0, 0, 0, 0.88)';
-  targetCtx.fillRect(0, 0, OUT_W, topH);
-  targetCtx.strokeStyle = '#262626';
-  targetCtx.lineWidth = 2;
-  targetCtx.beginPath(); targetCtx.moveTo(0, topH); targetCtx.lineTo(OUT_W, topH); targetCtx.stroke();
-
-  targetCtx.fillStyle = accent;
-  targetCtx.font = '600 30px Cinzel, Georgia, serif';
-  targetCtx.fillText('D.D FILTER', 36, 60);
-
-  targetCtx.font = '20px monospace';
-  targetCtx.fillStyle = '#7a7a7a';
-  targetCtx.fillText(aspectMode, 280, 56);
-  targetCtx.fillStyle = accent;
-  targetCtx.beginPath(); targetCtx.arc(362, 49, 6, 0, Math.PI * 2); targetCtx.fill();
-  targetCtx.fillStyle = '#b5b5b5';
-  targetCtx.fillText(pal.name, 376, 56);
-
-  targetCtx.fillStyle = '#7a7a7a';
-  targetCtx.textAlign = 'right';
-  const rightTelemetry = mode === 'blob'
-    ? `${String(currentFps).padStart(2, '0')} FPS  |  ${blobCountEl.textContent}`
-    : `${String(currentFps).padStart(2, '0')} FPS`;
-  targetCtx.fillText(rightTelemetry, OUT_W - 36, 56);
-  targetCtx.textAlign = 'left';
-
-  const cLen = 28, cTop = topH + 22, cBot = OUT_H - botH - 22;
+  // Esquinas finas
   targetCtx.strokeStyle = pal.hud;
-  targetCtx.lineWidth = 2.5;
+  targetCtx.lineWidth = 2;
   targetCtx.beginPath();
-  targetCtx.moveTo(22, cTop + cLen); targetCtx.lineTo(22, cTop); targetCtx.lineTo(22 + cLen, cTop);
-  targetCtx.moveTo(OUT_W - 22 - cLen, cTop); targetCtx.lineTo(OUT_W - 22, cTop); targetCtx.lineTo(OUT_W - 22, cTop + cLen);
-  targetCtx.moveTo(22, cBot - cLen); targetCtx.lineTo(22, cBot); targetCtx.lineTo(22 + cLen, cBot);
-  targetCtx.moveTo(OUT_W - 22 - cLen, cBot); targetCtx.lineTo(OUT_W - 22, cBot); targetCtx.lineTo(OUT_W - 22, cBot - cLen);
+  targetCtx.moveTo(pad, pad + cLen); targetCtx.lineTo(pad, pad); targetCtx.lineTo(pad + cLen, pad);
+  targetCtx.moveTo(OUT_W - pad - cLen, pad); targetCtx.lineTo(OUT_W - pad, pad); targetCtx.lineTo(OUT_W - pad, pad + cLen);
+  targetCtx.moveTo(pad, OUT_H - pad - cLen); targetCtx.lineTo(pad, OUT_H - pad); targetCtx.lineTo(pad + cLen, OUT_H - pad);
+  targetCtx.moveTo(OUT_W - pad - cLen, OUT_H - pad); targetCtx.lineTo(OUT_W - pad, OUT_H - pad); targetCtx.lineTo(OUT_W - pad, OUT_H - pad - cLen);
   targetCtx.stroke();
 
-  const py = OUT_H - botH;
-  targetCtx.fillStyle = 'rgba(10, 10, 10, 0.90)';
-  targetCtx.fillRect(0, py, OUT_W, botH);
-  targetCtx.strokeStyle = '#262626';
-  targetCtx.lineWidth = 2;
-  targetCtx.beginPath(); targetCtx.moveTo(0, py); targetCtx.lineTo(OUT_W, py); targetCtx.stroke();
+  // Sombra sutil para legibilidad sobre cualquier fondo
+  targetCtx.shadowColor = 'rgba(0, 0, 0, 0.78)';
+  targetCtx.shadowBlur = 8;
 
-  const gap = 14, btnW = (OUT_W - 72 - gap * 3) / 4;
-  targetCtx.font = '600 22px Cinzel, Georgia, serif';
-  targetCtx.textAlign = 'center';
-  targetCtx.textBaseline = 'middle';
-  ['blob', 'glitch', 'diff', 'ascii'].forEach((m, idx) => {
-    const bx = 36 + idx * (btnW + gap), active = m === mode;
-    drawRoundedRect(targetCtx, bx, py + 28, btnW, 52, 12);
-    targetCtx.fillStyle = active ? accent : 'transparent'; targetCtx.fill();
-    targetCtx.strokeStyle = active ? accent : '#2a2a2a'; targetCtx.lineWidth = 2; targetCtx.stroke();
-    targetCtx.fillStyle = active ? '#000000' : '#7a7a7a';
-    targetCtx.fillText(m.toUpperCase(), bx + btnW / 2, py + 55);
-  });
+  // Cabecera flotante
+  targetCtx.fillStyle = accent;
+  targetCtx.font = '600 28px Cinzel, Georgia, serif';
+  targetCtx.fillText('D.D FILTER', pad + 18, pad + 42);
 
+  targetCtx.font = '18px monospace';
+  targetCtx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+  targetCtx.textAlign = 'right';
+  const modeLabel = mode ? mode.toUpperCase() : 'RAW';
+  const rightTelemetry = mode === 'blob'
+    ? `${modeLabel} · ${blobCountEl.textContent}`
+    : `${modeLabel} · ${pal.name}`;
+  targetCtx.fillText(rightTelemetry, OUT_W - pad - 18, pad + 38);
+
+  // Pie flotante mínimo
   targetCtx.textAlign = 'left';
-  targetCtx.textBaseline = 'alphabetic';
-  const drawSliderRow = (label, value, min, max, ry) => {
-    targetCtx.fillStyle = '#7a7a7a'; targetCtx.font = '20px monospace'; targetCtx.fillText(label, 36, ry);
-    targetCtx.fillStyle = '#eaeaea'; targetCtx.fillText(String(value), 160, ry);
-    const sx = 232, sw = OUT_W - sx - 36, norm = Math.max(0, Math.min(1, (value - min) / (max - min)));
-    targetCtx.fillStyle = '#2f2f2f'; drawRoundedRect(targetCtx, sx, ry - 9, sw, 6, 3); targetCtx.fill();
-    targetCtx.fillStyle = accent; drawRoundedRect(targetCtx, sx, ry - 9, Math.max(6, norm * sw), 6, 3); targetCtx.fill();
-    targetCtx.beginPath(); targetCtx.arc(sx + norm * sw, ry - 6, 12, 0, Math.PI * 2); targetCtx.fill();
-  };
+  targetCtx.font = '16px monospace';
+  targetCtx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+  targetCtx.fillText(`${aspectMode} · ${String(currentFps).padStart(2, '0')} FPS`, pad + 18, OUT_H - pad - 20);
 
-  targetCtx.globalAlpha = mode ? 1 : 0.28;
-  drawSliderRow(cfg.p1, baseThresh, 15, 245, py + 132);
-  drawSliderRow(cfg.p2, baseParam, 2, 80, py + 188);
-  targetCtx.globalAlpha = 1;
-
-  const tags = cfg.usesBlobToggles
-    ? (showMicro.checked
-        ? [['MICRO', true], ['HUD', showHud.checked], ['AUDIO', audioToggle.checked]]
-        : [['PLEXUS', showLines.checked], ['ECHO', showEcho.checked], ['HUD', showHud.checked], ['AUDIO', audioToggle.checked]])
-    : [['HUD', showHud.checked], ['AUDIO', audioToggle.checked]];
-  const tagW = (OUT_W - 72 - gap * (tags.length - 1)) / tags.length;
-  targetCtx.font = '600 18px monospace';
-  targetCtx.textAlign = 'center';
-  tags.forEach(([label, on], idx) => {
-    const tx = 36 + idx * (tagW + gap);
-    drawRoundedRect(targetCtx, tx, py + 216, tagW, 44, 22);
-    targetCtx.strokeStyle = on ? accent : '#343434'; targetCtx.lineWidth = 2; targetCtx.stroke();
-    targetCtx.fillStyle = on ? accent : '#6e6e6e';
-    targetCtx.fillText(label, tx + tagW / 2, py + 244);
-  });
+  targetCtx.textAlign = 'right';
+  targetCtx.fillText(`T${baseThresh} · P${baseParam}`, OUT_W - pad - 18, OUT_H - pad - 20);
   targetCtx.restore();
 }
 
+const ASCII_CLASSIC = ' .:-=+*#%@';
+const ASCII_RUNES = ' .·ᛁᛚᛏᛃᚲᚾᛉᚱᚦᛒᚺᛗᛞᛟ';
+
 function loop() {
-  if (video.readyState >= 2) {
+  if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
     const baseThresh = parseInt(threshInput.value, 10);
     const baseParam = parseInt(minAreaInput.value, 10);
     const blendAlpha = parseInt(blendInput.value, 10) / 100;
@@ -1197,51 +1317,69 @@ function loop() {
     const shouldAnalyze = (frameCounter % ANALYZE_EVERY === 0);
     frameCounter++;
 
+    // Pulso de inversión reactivo a graves fuertes
+    const bassInvertPulse = audioToggle.checked && b.low > 0.78;
+    const effectiveInvert = bassInvertPulse ? !invertLuma : invertLuma;
+
     if (mode === null) {
-      drawCover(ctx, OUT_W, OUT_H);
+      drawCover(ctx, OUT_W, OUT_H, effectiveInvert);
       if (isCyan) applyCyanotypeGrade(ctx);
     } else if (mode === 'glitch') {
-      drawCover(fxCtx, OUT_W, OUT_H);
+      drawCover(fxCtx, OUT_W, OUT_H, effectiveInvert);
       if (isCyan) applyCyanotypeGrade(fxCtx);
-      drawCover(ctx, OUT_W, OUT_H);
+      drawCover(ctx, OUT_W, OUT_H, effectiveInvert);
       if (isCyan) applyCyanotypeGrade(ctx);
 
-      ctx.save();
-      ctx.globalAlpha = blendAlpha;
-      ctx.drawImage(fxCanvas, 0, 0, OUT_W, OUT_H);
+      const isPulse = glitchPulse.checked;
+      let activeGlitch = !isPulse;
+      if (isPulse) {
+        if (glitchBurstFrames > 0) {
+          glitchBurstFrames--;
+          activeGlitch = true;
+        } else if ((audioToggle.checked && b.low > 0.62) || Math.random() < 0.025) {
+          glitchBurstFrames = 4 + Math.floor(Math.random() * 5);
+          activeGlitch = true;
+        }
+      }
 
-      const effThresh = Math.min(245, baseThresh + (audioToggle.checked ? b.low * 100 : 0));
-      const shift = Math.round((baseParam / 80) * 28) + 2 + Math.round(b.mid * 48);
-      if (Math.random() < (effThresh / 245) * 0.75 + 0.15) {
+      if (activeGlitch) {
         ctx.save();
-        ctx.globalCompositeOperation = 'screen';
-        ctx.globalAlpha = (0.28 + b.high * 0.25) * blendAlpha;
-        ctx.drawImage(fxCanvas, shift, 0);
-        ctx.drawImage(fxCanvas, -shift, 0);
+        ctx.globalAlpha = blendAlpha;
+        ctx.drawImage(fxCanvas, 0, 0, OUT_W, OUT_H);
+
+        const effThresh = Math.min(245, baseThresh + (audioToggle.checked ? b.low * 100 : 0));
+        const shift = Math.round((baseParam / 80) * 28) + 2 + Math.round(b.mid * 48);
+        if (Math.random() < (effThresh / 245) * 0.75 + 0.15) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'screen';
+          ctx.globalAlpha = (0.28 + b.high * 0.25) * blendAlpha;
+          ctx.drawImage(fxCanvas, shift, 0);
+          ctx.drawImage(fxCanvas, -shift, 0);
+          ctx.restore();
+        }
+        const sliceCount = Math.max(2, Math.round((effThresh / 245) * 18) + Math.round(b.low * 12));
+        const maxOffset = Math.round((baseParam / 80) * 140) + 12 + Math.round(b.low * 180);
+        for (let i = 0; i < sliceCount; i++) {
+          if (Math.random() > (effThresh / 245) * 0.85) continue;
+          const sy = Math.random() * OUT_H;
+          const sh = 6 + Math.random() * (baseParam * 2.2 + b.mid * 30);
+          ctx.drawImage(fxCanvas, 0, sy, OUT_W, sh, (Math.random() - 0.5) * 2 * maxOffset, sy, OUT_W, sh);
+        }
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+        for (let y = 0; y < OUT_H; y += 6) ctx.fillRect(0, y, OUT_W, 2);
         ctx.restore();
       }
-      const sliceCount = Math.max(2, Math.round((effThresh / 245) * 18) + Math.round(b.low * 12));
-      const maxOffset = Math.round((baseParam / 80) * 140) + 12 + Math.round(b.low * 180);
-      for (let i = 0; i < sliceCount; i++) {
-        if (Math.random() > (effThresh / 245) * 0.85) continue;
-        const sy = Math.random() * OUT_H;
-        const sh = 6 + Math.random() * (baseParam * 2.2 + b.mid * 30);
-        ctx.drawImage(fxCanvas, 0, sy, OUT_W, sh, (Math.random() - 0.5) * 2 * maxOffset, sy, OUT_W, sh);
-      }
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
-      for (let y = 0; y < OUT_H; y += 6) ctx.fillRect(0, y, OUT_W, 2);
-      ctx.restore();
     } else if (mode === 'blob') {
       const isMicro = showMicro.checked;
       const useEcho = !isMicro && showEcho.checked;
       if (shouldAnalyze) {
-        drawCover(procCtx, PROC_W, PROC_H);
-        const luma = getLumaArray(procCtx.getImageData(0, 0, PROC_W, PROC_H));
+        drawCover(procCtx, PROC_W, PROC_H, false);
+        const luma = getLumaArray(procCtx.getImageData(0, 0, PROC_W, PROC_H), effectiveInvert);
         const blobs = findBlobs(luma, Math.max(15, baseThresh - Math.round(b.low * 60)), baseParam, isMicro);
-        if (useEcho) { drawCover(fxCtx, OUT_W, OUT_H); if (isCyan) applyCyanotypeGrade(fxCtx); }
+        if (useEcho) { drawCover(fxCtx, OUT_W, OUT_H, effectiveInvert); if (isCyan) applyCyanotypeGrade(fxCtx); }
         updateTracking(blobs, useEcho ? fxCanvas : null, isMicro);
       }
-      drawCover(ctx, OUT_W, OUT_H);
+      drawCover(ctx, OUT_W, OUT_H, effectiveInvert);
       if (isCyan) applyCyanotypeGrade(ctx);
 
       ctx.save();
@@ -1316,8 +1454,8 @@ function loop() {
       blobCountEl.textContent = `${String(trackedBlobs.length).padStart(2, '0')} BLOBS`;
     } else if (mode === 'diff') {
       if (shouldAnalyze || !prevLuma) {
-        drawCover(procCtx, PROC_W, PROC_H);
-        const luma = getLumaArray(procCtx.getImageData(0, 0, PROC_W, PROC_H));
+        drawCover(procCtx, PROC_W, PROC_H, false);
+        const luma = getLumaArray(procCtx.getImageData(0, 0, PROC_W, PROC_H), effectiveInvert);
         const outData = diffImgData.data;
         const decay = Math.min(0.92, 0.72 + (baseParam / 420) + (b.low * 0.1));
         const sens = Math.max(8, (baseThresh * 0.25) - (b.low * 16));
@@ -1327,7 +1465,7 @@ function loop() {
           if (diff > sens) { const peak = Math.min(255, 165 + diff * 0.9); if (peak > next) next = peak; }
           trailBuffer[i] = next;
           const rawIdx = next | 0;
-          const idx = invertLuma ? 255 - rawIdx : rawIdx;
+          const idx = effectiveInvert ? 255 - rawIdx : rawIdx;
           const p4 = i << 2;
           outData[p4] = paletteLutR[idx]; outData[p4 + 1] = paletteLutG[idx]; outData[p4 + 2] = paletteLutB[idx]; outData[p4 + 3] = 255;
         }
@@ -1335,7 +1473,7 @@ function loop() {
         procCtx.putImageData(diffImgData, 0, 0);
       }
       if (blendAlpha < 1) {
-        drawCover(ctx, OUT_W, OUT_H);
+        drawCover(ctx, OUT_W, OUT_H, effectiveInvert);
         if (isCyan) applyCyanotypeGrade(ctx);
       }
       ctx.save();
@@ -1345,25 +1483,35 @@ function loop() {
       ctx.restore();
     } else if (mode === 'ascii') {
       if (shouldAnalyze) {
-        drawCover(procCtx, PROC_W, PROC_H);
-        const luma = getLumaArray(procCtx.getImageData(0, 0, PROC_W, PROC_H));
+        drawCover(procCtx, PROC_W, PROC_H, false);
+        const luma = getLumaArray(procCtx.getImageData(0, 0, PROC_W, PROC_H), effectiveInvert);
         fxCtx.fillStyle = isCyan ? '#07193b' : '#000000';
         fxCtx.fillRect(0, 0, OUT_W, OUT_H);
-        const chars = ' .:-=+*#%@';
+        const useRunes = asciiRunes.checked;
+        const chars = useRunes ? ASCII_RUNES : ASCII_CLASSIC;
         const step = Math.max(5, Math.min(22, Math.round(baseParam / 4) + 5 + Math.round(b.mid * 7)));
         const cellW = OUT_W / (PROC_W / (step / 2));
         const cellH = cellW * 1.15;
         fxCtx.fillStyle = pal.fg;
-        fxCtx.font = `${Math.round(cellH)}px monospace`;
+        fxCtx.font = useRunes
+          ? `${Math.round(cellH)}px "Noto Sans Runic", monospace`
+          : `${Math.round(cellH)}px monospace`;
+
+        const minLuma = baseThresh * 0.22;
         for (let y = 0; y < OUT_H; y += cellH) {
           for (let x = 0; x < OUT_W; x += cellW) {
             const l = luma[Math.min(PROC_H - 1, Math.floor((y / OUT_H) * PROC_H)) * PROC_W + Math.min(PROC_W - 1, Math.floor((x / OUT_W) * PROC_W))];
-            if (l > baseThresh * 0.25) fxCtx.fillText(chars[Math.min(chars.length - 1, Math.floor((l / 255) * chars.length))], x, y);
+            if (l > minLuma) {
+              const norm = l / 255;
+              if (useRunes) fxCtx.globalAlpha = 0.22 + norm * 0.78;
+              fxCtx.fillText(chars[Math.min(chars.length - 1, Math.floor(norm * chars.length))], x, y);
+            }
           }
         }
+        fxCtx.globalAlpha = 1;
       }
       if (blendAlpha < 1) {
-        drawCover(ctx, OUT_W, OUT_H);
+        drawCover(ctx, OUT_W, OUT_H, effectiveInvert);
         if (isCyan) applyCyanotypeGrade(ctx);
       }
       ctx.save();
