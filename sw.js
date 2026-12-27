@@ -1,10 +1,16 @@
-const CACHE_NAME = 'dd-filter-v4';
+const CACHE_NAME = 'dd-filter-v2';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
-  './app.js',
-  './manifest.json'
+  './manifest.json',
+  './js/config.js',
+  './js/state.js',
+  './js/effects.js',
+  './js/media.js',
+  './js/presets.js',
+  './js/tour.js',
+  './js/main.js'
 ];
 
 self.addEventListener('install', (event) => {
