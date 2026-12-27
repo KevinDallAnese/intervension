@@ -138,6 +138,7 @@ const modeBtns = document.querySelectorAll('.mode-btn');
 const slidersWrap = document.getElementById('slidersWrap');
 const blobSubToggles = document.getElementById('blobSubToggles');
 const glitchSubToggles = document.getElementById('glitchSubToggles');
+const diffSubToggles = document.getElementById('diffSubToggles');
 const asciiSubToggles = document.getElementById('asciiSubToggles');
 const toggleLines = document.getElementById('toggleLines');
 const toggleEcho = document.getElementById('toggleEcho');
@@ -158,6 +159,7 @@ const showHud = document.getElementById('showHud');
 const showEcho = document.getElementById('showEcho');
 const showMicro = document.getElementById('showMicro');
 const glitchPulse = document.getElementById('glitchPulse');
+const diffHold = document.getElementById('diffHold');
 const asciiRunes = document.getElementById('asciiRunes');
 const audioToggle = document.getElementById('audioToggle');
 const uiToggle = document.getElementById('uiToggle');
@@ -363,6 +365,7 @@ function getCurrentStateSummary() {
     return `BLOB · ${extra} · ${pal}`;
   }
   if (mode === 'glitch') return `GLITCH${glitchPulse.checked ? ' · PULSE' : ''} · ${pal}`;
+  if (mode === 'diff') return `DIFF${diffHold.checked ? ' · HOLD' : ''} · ${pal}`;
   if (mode === 'ascii') return `ASCII${asciiRunes.checked ? ' · RUNES' : ''} · ${pal}`;
   return `${mode.toUpperCase()} · ${pal}`;
 }
@@ -407,6 +410,7 @@ function savePreset(slot, rawName) {
     showEcho: showEcho.checked,
     showMicro: showMicro.checked,
     glitchPulse: glitchPulse.checked,
+    diffHold: diffHold.checked,
     asciiRunes: asciiRunes.checked,
     invertLuma
   };
@@ -457,6 +461,7 @@ function loadPreset(slot) {
   showEcho.checked = Boolean(p.showEcho);
   showMicro.checked = Boolean(p.showMicro);
   glitchPulse.checked = Boolean(p.glitchPulse);
+  diffHold.checked = Boolean(p.diffHold);
   asciiRunes.checked = p.asciiRunes !== false;
   invertLuma = Boolean(p.invertLuma);
   invBtn.classList.toggle('is-active', invertLuma);
@@ -553,8 +558,8 @@ function updateZoomButtonsUI() {
   zoom05Btn.classList.toggle('is-active', usingWideLens);
   zoom1Btn.classList.toggle('is-active', isOneActive);
   zoom2Btn.classList.toggle('is-active', isTwoActive);
-  zoom1Btn.textContent = isOneActive ? exactLabel : '1';
-  zoom2Btn.textContent = isTwoActive ? exactLabel : '2';
+  zoom1Btn.textContent = isOneActive ? exactLabel : '1x';
+  zoom2Btn.textContent = isTwoActive ? exactLabel : '2x';
 }
 
 function showZoomWheel() {
@@ -672,7 +677,7 @@ window.addEventListener('appinstalled', () => {
 const TOUR_KEY = 'dd_filter_tour_skip_v3';
 const BASE_TOUR_STEPS = [
   { title: 'Paletas por swipe', text: 'Deslizá horizontalmente sobre el visor para cambiar de color al instante (MONO, TERM, HEAT, RED, CYAN).' },
-  { title: 'Runas y presets', text: 'Probá RUNES en ASCII o PULSE en GLITCH. Tocá P1/P2/P3 para cargar un preset o mantené apretado para editarlo, nombrarlo o borrarlo.' },
+  { title: 'Runas y presets', text: 'Probá RUNES en ASCII, PULSE en GLITCH o HOLD TRAIL en DIFF. Tocá P1/P2/P3 para cargar un preset o mantené apretado para editarlo, nombrarlo o borrarlo.' },
   { title: 'Doble tap y 3:4', text: 'Hacé doble tap en UMBRAL, TAMAÑO o BLEND para resetear. Tocá 9:16 arriba para cambiar a 3:4.' },
   { title: 'Modo limpio y captura', text: 'Tocá HIDE para grabar en vivo con la pantalla libre, o usá el ícono de obturador para guardar un PNG.' }
 ];
@@ -884,6 +889,7 @@ function applyModeConfig(nextMode) {
   areaLabel.textContent = cfg.p2;
   blobSubToggles.hidden = !cfg.usesBlobToggles;
   glitchSubToggles.hidden = nextMode !== 'glitch';
+  diffSubToggles.hidden = nextMode !== 'diff';
   asciiSubToggles.hidden = nextMode !== 'ascii';
   slidersWrap.classList.toggle('is-inactive', nextMode === null);
   applyProcDimensions();
@@ -1321,7 +1327,7 @@ function drawHudOverlay(targetCtx, b, pal) {
   }
 
   if (audioToggle.checked) {
-    const baseY = OUT_H - 54, baseX = OUT_W - 140;
+    const baseY = OUT_H - 72, baseX = OUT_W - 156;
     targetCtx.font = '14px monospace';
     targetCtx.textAlign = 'center';
     [['L', b.low], ['M', b.mid], ['H', b.high]].forEach(([lbl, val], i) => {
@@ -1531,7 +1537,9 @@ function loop() {
         drawCover(procCtx, PROC_W, PROC_H, false);
         const luma = getLumaArray(procCtx.getImageData(0, 0, PROC_W, PROC_H), effectiveInvert);
         const outData = diffImgData.data;
-        const decay = Math.min(0.92, 0.72 + (baseParam / 420) + (b.low * 0.1));
+        const decay = diffHold.checked
+          ? 0.985
+          : Math.min(0.92, 0.72 + (baseParam / 420) + (b.low * 0.1));
         const sens = Math.max(8, (baseThresh * 0.25) - (b.low * 16));
         for (let i = 0; i < luma.length; i++) {
           const diff = prevLuma ? Math.abs(luma[i] - prevLuma[i]) : 0;
