@@ -1,276 +1,297 @@
-import { OUT_W, ANALYZE_EVERY, MODE_CONFIG, PALETTE_KEYS, PALETTES, rebuildPaletteLut } from './config.js';
-import {
-  dom, state, ctx, recCanvas, recCtx, fxCanvas, procCanvas, procCtx,
-  haptic, showToast, hideError, updateSliderFill, updateTelemetryVisibility, syncMicroUI
-} from './state.js';
+import { OUT_W, PALETTES, MODE_UI } from './config.js';
+import { dom, state, ctx } from './state.js';
 import {
   drawCover, applyCyanotypeGrade, renderGlitch, renderBlob,
   renderDiff, renderAscii, drawHudOverlay, drawUiOverlay
 } from './effects.js';
 import {
-  updateAudioBands, enableAudio, disableAudio, stopStream,
-  toggleTorch, startCamera, bindZoomControls, takeSnap, toggleRecording
+  getAudioBands, toggleCamera, switchCamera, handleVideoFile,
+  toggleRecord, toggleTorch, takeSnapshot, setZoomLevel
 } from './media.js';
-import { initPresets } from './presets.js';
+import { initPresets, loadPreset } from './presets.js';
 import { initTour } from './tour.js';
 
-let lastTime = performance.now();
-let frames = 0;
+let wakeLock = null;
 
-function applyProcDimensions() {
-  const useMicroGrid = state.mode === 'blob' && dom.showMicro.checked;
-  const nextW = useMicroGrid ? 128 : 96;
-  const nextH = state.aspectMode === '9:16'
-    ? (useMicroGrid ? 226 : 170)
-    : (useMicroGrid ? 170 : 128);
-  if (nextW === state.PROC_W && nextH === state.PROC_H && procCanvas.width === nextW && procCanvas.height === nextH) return;
-
-  state.PROC_W = nextW;
-  state.PROC_H = nextH;
-  procCanvas.width = nextW;
-  procCanvas.height = nextH;
-  const len = nextW * nextH;
-  state.trailBuffer = new Float32Array(len);
-  state.diffImgData = procCtx.createImageData(nextW, nextH);
-  state.blobMask = new Uint8Array(len);
-  state.blobVisited = new Uint8Array(len);
-  state.prevLuma = null;
+async function requestWakeLock() {
+  if (!('wakeLock' in navigator)) return;
+  try {
+    if (!wakeLock) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    }
+  } catch {}
 }
 
-function applyCanvasDimensions() {
-  state.OUT_H = state.aspectMode === '9:16' ? 1920 : 1440;
-  dom.canvas.width = OUT_W; dom.canvas.height = state.OUT_H;
-  recCanvas.width = OUT_W; recCanvas.height = state.OUT_H;
-  fxCanvas.width = OUT_W; fxCanvas.height = state.OUT_H;
-  applyProcDimensions();
+function releaseWakeLock() {
+  if (wakeLock) {
+    wakeLock.release().catch(() => {});
+    wakeLock = null;
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && state.isCameraRunning) {
+    requestWakeLock();
+  }
+});
+
+function haptic(ms = 12) {
+  if (navigator.vibrate) navigator.vibrate(ms);
+}
+
+function triggerSnapFlash() {
+  const flash = document.getElementById('snapFlash');
+  if (!flash) return;
+  flash.classList.add('is-active');
+  requestAnimationFrame(() => {
+    setTimeout(() => flash.classList.remove('is-active'), 40);
+  });
+}
+
+function syncSliderTrack(input) {
+  const min = Number(input.min || 0);
+  const max = Number(input.max || 100);
+  const val = Number(input.value);
+  const pct = max > min ? ((val - min) / (max - min)) * 100 : 0;
+  input.style.setProperty('--pct', `${pct}%`);
+}
+
+function updatePaletteUI(showToast = false) {
+  const pal = PALETTES[state.paletteIndex];
+  dom.paletteName.textContent = pal.name;
+  dom.paletteDot.style.background = pal.fg;
+  if (dom.standbyDot) dom.standbyDot.style.background = pal.fg;
+  if (showToast && dom.paletteToast) {
+    dom.paletteToastDot.style.background = pal.fg;
+    dom.paletteToastName.textContent = pal.name;
+    dom.paletteToast.classList.add('is-visible');
+    clearTimeout(state.paletteToastTimer);
+    state.paletteToastTimer = setTimeout(() => {
+      dom.paletteToast.classList.remove('is-visible');
+    }, 900);
+  }
+}
+
+function setMode(nextMode) {
+  state.mode = nextMode;
   state.trackedBlobs = [];
-  dom.canvasFrame.classList.toggle('is-3x4', state.aspectMode === '3:4');
-  dom.aspectBtn.textContent = state.aspectMode;
-}
-
-function applyModeConfig(nextMode) {
-  const cfg = MODE_CONFIG[nextMode || 'clean'];
-  dom.threshLabel.textContent = cfg.p1;
-  dom.areaLabel.textContent = cfg.p2;
-  dom.blobSubToggles.hidden = !cfg.usesBlobToggles;
+  state.prevLuma = null;
+  document.querySelectorAll('.mode-btn').forEach((btn) => {
+    const active = btn.dataset.mode === nextMode;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+  const cfg = MODE_UI[nextMode];
+  if (cfg) {
+    dom.threshLabel.textContent = cfg.thresh;
+    dom.areaLabel.textContent = cfg.area;
+  }
+  dom.blobSubToggles.hidden = nextMode !== 'blob';
   dom.glitchSubToggles.hidden = nextMode !== 'glitch';
   dom.diffSubToggles.hidden = nextMode !== 'diff';
   dom.asciiSubToggles.hidden = nextMode !== 'ascii';
-  dom.slidersWrap.classList.toggle('is-inactive', nextMode === null);
-  applyProcDimensions();
-  updateTelemetryVisibility();
+  const showBlobCount = nextMode === 'blob' && state.isCameraRunning;
+  dom.telemetrySep.hidden = !showBlobCount;
+  dom.blobCountEl.hidden = !showBlobCount;
 }
 
-function setPaletteByStep(step) {
-  const total = PALETTE_KEYS.length;
-  state.paletteIdx = (state.paletteIdx + step + total) % total;
-  state.paletteKey = PALETTE_KEYS[state.paletteIdx];
-  const pal = PALETTES[state.paletteKey];
-  dom.paletteName.textContent = pal.name;
-  dom.paletteDot.style.background = dom.standbyDot.style.background = pal.fg;
-  rebuildPaletteLut(pal);
-  for (const tb of state.trackedBlobs) tb.snap = null;
-  haptic(12);
-  showToast(pal.name, pal.fg);
+function renderLoop(now) {
+  state.rafId = requestAnimationFrame(renderLoop);
+  if (!state.isCameraRunning && !state.isFileSource) return;
+
+  state.frameCount++;
+  if (now - state.lastFpsTime >= 1000) {
+    state.currentFps = state.frameCount;
+    dom.fpsCounter.textContent = `${String(state.currentFps).padStart(2, '0')} FPS`;
+    state.frameCount = 0;
+    state.lastFpsTime = now;
+  }
+
+  const shouldAnalyze = (state.frameCount % 2 === 0);
+  const b = getAudioBands();
+  const pal = PALETTES[state.paletteIndex];
+  const baseThresh = Number(dom.thresh.value);
+  const baseParam = Number(dom.minArea.value);
+  const blendAlpha = Number(dom.blend.value) / 100;
+  const effectiveInvert = state.invertLuma;
+  const isCyan = pal.name === 'CYAN';
+
+  if (state.mode === 'blob') {
+    renderBlob(baseThresh, baseParam, blendAlpha, b, pal, effectiveInvert, isCyan, shouldAnalyze);
+  } else if (state.mode === 'glitch') {
+    renderGlitch(baseThresh, baseParam, blendAlpha, b, effectiveInvert, isCyan);
+  } else if (state.mode === 'diff') {
+    renderDiff(baseThresh, baseParam, blendAlpha, b, effectiveInvert, isCyan, shouldAnalyze);
+  } else if (state.mode === 'ascii') {
+    renderAscii(baseThresh, baseParam, blendAlpha, b, pal, effectiveInvert, isCyan, shouldAnalyze);
+  } else {
+    drawCover(ctx, OUT_W, state.OUT_H, effectiveInvert);
+    if (isCyan) applyCyanotypeGrade(ctx);
+  }
+
+  if (dom.showHud.checked) drawHudOverlay(ctx, b, pal);
+  if (dom.uiToggle.checked) drawUiOverlay(ctx, baseThresh, baseParam, pal);
 }
 
-function loop() {
-  if (dom.video.readyState >= 2 && dom.video.videoWidth > 0 && dom.video.videoHeight > 0) {
-    const baseThresh = parseInt(dom.threshInput.value, 10);
-    const baseParam = parseInt(dom.minAreaInput.value, 10);
-    const blendAlpha = parseInt(dom.blendInput.value, 10) / 100;
-    const b = dom.audioToggle.checked ? updateAudioBands() : { low: 0, mid: 0, high: 0 };
-    const pal = PALETTES[state.paletteKey];
-    const isCyan = state.paletteKey === 'cyan';
-    const shouldAnalyze = (state.frameCounter % ANALYZE_EVERY === 0);
-    state.frameCounter++;
+function initZoomDial() {
+  const zoomPills = document.getElementById('zoomPills');
+  const zoomDial = document.getElementById('zoomDial');
+  const zoomDialVal = document.getElementById('zoomDialVal');
+  const zoomDialTrack = document.getElementById('zoomDialTrack');
+  if (!zoomPills || !zoomDial || !zoomDialVal || !zoomDialTrack) return;
 
-    const bassInvertPulse = dom.audioToggle.checked && b.low > 0.78;
-    const effectiveInvert = bassInvertPulse ? !state.invertLuma : state.invertLuma;
+  let pressTimer = null;
+  let dialActive = false;
+  let startX = 0;
+  let startZoom = 1;
+  const MIN_ZOOM = 1;
+  const MAX_ZOOM = 3;
+  const PX_PER_ZOOM = 110;
 
-    if (state.mode === null) {
-      drawCover(ctx, OUT_W, state.OUT_H, effectiveInvert);
-      if (isCyan) applyCyanotypeGrade(ctx);
-    } else if (state.mode === 'glitch') {
-      renderGlitch(baseThresh, baseParam, blendAlpha, b, effectiveInvert, isCyan);
-    } else if (state.mode === 'blob') {
-      renderBlob(baseThresh, baseParam, blendAlpha, b, pal, effectiveInvert, isCyan, shouldAnalyze);
-    } else if (state.mode === 'diff') {
-      renderDiff(baseThresh, baseParam, blendAlpha, b, effectiveInvert, isCyan, shouldAnalyze);
-    } else if (state.mode === 'ascii') {
-      renderAscii(baseThresh, baseParam, blendAlpha, b, pal, effectiveInvert, isCyan, shouldAnalyze);
+  function updateDialUI(z) {
+    zoomDialVal.textContent = `${z.toFixed(1)}x`;
+    const offset = -((z - MIN_ZOOM) / (MAX_ZOOM - MIN_ZOOM)) * 240;
+    zoomDialTrack.style.transform = `translate(${offset}px, -50%)`;
+  }
+
+  zoomPills.addEventListener('pointerdown', (e) => {
+    startX = e.clientX;
+    startZoom = state.zoomLevel || 1;
+    dialActive = false;
+    zoomPills.setPointerCapture(e.pointerId);
+    pressTimer = setTimeout(() => {
+      dialActive = true;
+      zoomDial.hidden = false;
+      updateDialUI(startZoom);
+      haptic(14);
+    }, 180);
+  });
+
+  zoomPills.addEventListener('pointermove', (e) => {
+    if (!dialActive) return;
+    const dx = startX - e.clientX;
+    const next = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, startZoom + dx / PX_PER_ZOOM));
+    const rounded = Math.round(next * 10) / 10;
+    if (rounded !== state.zoomLevel) {
+      setZoomLevel(rounded);
+      updateDialUI(rounded);
     }
+  });
 
-    if (dom.showHud.checked) drawHudOverlay(ctx, b, pal);
-    if (state.isRecording) {
-      recCtx.drawImage(dom.canvas, 0, 0, OUT_W, state.OUT_H);
-      if (dom.uiToggle.checked) drawUiOverlay(recCtx, baseThresh, baseParam, pal);
-    }
-
-    frames++;
-    const now = performance.now();
-    if (now - lastTime >= 500) {
-      state.currentFps = Math.round((frames * 1000) / (now - lastTime));
-      dom.fpsCounter.textContent = `${String(state.currentFps).padStart(2, '0')} FPS`;
-      frames = 0;
-      lastTime = now;
+  function endGesture() {
+    clearTimeout(pressTimer);
+    pressTimer = null;
+    if (dialActive) {
+      dialActive = false;
+      setTimeout(() => { zoomDial.hidden = true; }, 160);
     }
   }
-  state.animationId = requestAnimationFrame(loop);
+
+  zoomPills.addEventListener('pointerup', endGesture);
+  zoomPills.addEventListener('pointercancel', endGesture);
 }
 
-// Eventos
-dom.paletteDot.style.background = dom.standbyDot.style.background = PALETTES[state.paletteKey].fg;
-dom.camBtn.classList.add('is-standby');
-applyCanvasDimensions();
-syncMicroUI();
-applyModeConfig(state.mode);
-const updateZoomButtonsUI = bindZoomControls(loop);
-initPresets(applyModeConfig);
-initTour();
-
-dom.showMicro.addEventListener('change', () => {
-  syncMicroUI();
-  applyProcDimensions();
-  state.trackedBlobs = [];
-});
-
-dom.aspectBtn.addEventListener('click', () => {
-  if (state.isRecording) return;
-  state.aspectMode = state.aspectMode === '9:16' ? '3:4' : '9:16';
-  haptic(10);
-  applyCanvasDimensions();
-});
-
-dom.invBtn.addEventListener('click', () => {
-  state.invertLuma = !state.invertLuma;
-  state.prevLuma = null;
-  haptic(10);
-  dom.invBtn.classList.toggle('is-active', state.invertLuma);
-  dom.invBtn.setAttribute('aria-pressed', String(state.invertLuma));
-});
-
-dom.collapseBtn.addEventListener('click', () => {
-  const collapsed = dom.controlPanel.classList.toggle('is-collapsed');
-  dom.collapseBtn.textContent = collapsed ? 'SHOW' : 'HIDE';
-  dom.collapseBtn.setAttribute('aria-expanded', String(!collapsed));
-  dom.floatingControls.hidden = !collapsed;
-  dom.zoomWrap.classList.toggle('is-lifted', collapsed);
-  dom.floatingRecBtn.disabled = dom.recBtn.disabled;
-  dom.floatingTorchBtn.disabled = dom.torchBtn.disabled;
-});
-
-dom.modeBtns.forEach(btn => {
-  btn.addEventListener('click', () => {
-    const target = btn.dataset.mode;
-    state.mode = state.mode === target ? null : target;
-    dom.modeBtns.forEach(b => {
-      const active = b.dataset.mode === state.mode;
-      b.classList.toggle('is-active', active);
-      b.setAttribute('aria-selected', String(active));
+function bindEvents() {
+  document.querySelectorAll('.mode-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      haptic(8);
+      setMode(btn.dataset.mode);
     });
-    haptic(10);
-    applyModeConfig(state.mode);
-    if (state.mode === 'diff') { state.trailBuffer.fill(0); state.prevLuma = null; }
   });
-});
 
-dom.threshInput.oninput = () => { dom.threshVal.textContent = dom.threshInput.value; updateSliderFill(dom.threshInput); };
-dom.minAreaInput.oninput = () => { dom.areaVal.textContent = dom.minAreaInput.value; updateSliderFill(dom.minAreaInput); };
-dom.blendInput.oninput = () => { dom.blendVal.textContent = dom.blendInput.value; updateSliderFill(dom.blendInput); };
-updateSliderFill(dom.threshInput);
-updateSliderFill(dom.minAreaInput);
-updateSliderFill(dom.blendInput);
+  [dom.thresh, dom.minArea, dom.blend].forEach((input) => {
+    syncSliderTrack(input);
+    input.addEventListener('input', () => {
+      dom[`${input.id}Val`].textContent = input.value;
+      syncSliderTrack(input);
+    });
+  });
 
-function bindSliderReset(labelEl, inputEl, valEl) {
-  let lastTap = 0;
-  labelEl.addEventListener('click', () => {
-    const now = performance.now();
-    if (now - lastTap < 320) {
-      inputEl.value = inputEl.dataset.default;
-      valEl.textContent = inputEl.value;
-      updateSliderFill(inputEl);
+  [
+    [dom.threshLabelWrap, dom.thresh],
+    [dom.areaLabelWrap, dom.minArea],
+    [dom.blendLabelWrap, dom.blend]
+  ].forEach(([wrap, input]) => {
+    if (!wrap) return;
+    wrap.addEventListener('dblclick', () => {
+      input.value = input.dataset.default;
+      dom[`${input.id}Val`].textContent = input.value;
+      syncSliderTrack(input);
       haptic(10);
-    }
-    lastTap = now;
+    });
   });
-}
-bindSliderReset(dom.threshLabelWrap, dom.threshInput, dom.threshVal);
-bindSliderReset(dom.areaLabelWrap, dom.minAreaInput, dom.areaVal);
-bindSliderReset(dom.blendLabelWrap, dom.blendInput, dom.blendVal);
 
-dom.paletteBtn.addEventListener('click', () => setPaletteByStep(1));
-dom.audioToggle.addEventListener('change', () => (dom.audioToggle.checked ? enableAudio() : disableAudio()));
-dom.torchBtn.addEventListener('click', toggleTorch);
-dom.floatingTorchBtn.addEventListener('click', toggleTorch);
-dom.camBtn.addEventListener('click', () => { state.usingWideLens = false; startCamera(loop); });
-dom.switchBtn.addEventListener('click', () => {
-  state.facingMode = state.facingMode === 'environment' ? 'user' : 'environment';
-  state.usingWideLens = false;
-  state.zoomLevel = 1;
-  updateZoomButtonsUI();
-  startCamera(loop);
-});
-dom.snapBtn.addEventListener('click', takeSnap);
-dom.recBtn.addEventListener('click', toggleRecording);
-dom.floatingRecBtn.addEventListener('click', toggleRecording);
+  dom.camBtn.addEventListener('click', async () => {
+    haptic(12);
+    await toggleCamera();
+    if (state.isCameraRunning) requestWakeLock();
+    else releaseWakeLock();
+  });
 
-dom.videoInput.addEventListener('change', (e) => {
-  const file = e.target.files[0];
-  if (!file) return;
-  hideError();
-  stopStream();
-  if (state.currentFileUrl) { URL.revokeObjectURL(state.currentFileUrl); state.currentFileUrl = null; }
-  state.isFileSource = true;
-  state.trackedBlobs = [];
-  state.prevLuma = null;
-  state.trailBuffer.fill(0);
-  dom.video.srcObject = null;
-  state.currentFileUrl = URL.createObjectURL(file);
-  dom.video.src = state.currentFileUrl;
-  dom.video.onloadedmetadata = () => {
-    dom.video.play();
-    dom.standbyHint.hidden = true;
-    dom.zoomWrap.hidden = true;
-    dom.camBtn.classList.remove('is-standby');
-    dom.recBtn.disabled = dom.floatingRecBtn.disabled = dom.snapBtn.disabled = false;
-    dom.playPauseBtn.textContent = 'PAUSE';
-    dom.playPauseBtn.hidden = false;
-    loop();
-  };
-});
+  dom.switchBtn.addEventListener('click', () => {
+    haptic(12);
+    state.trackedBlobs = [];
+    switchCamera();
+  });
 
-dom.playPauseBtn.addEventListener('click', () => {
-  if (!state.isFileSource) return;
-  if (dom.video.paused) { dom.video.play(); dom.playPauseBtn.textContent = 'PAUSE'; }
-  else { dom.video.pause(); dom.playPauseBtn.textContent = 'PLAY'; }
-});
+  dom.videoInput.addEventListener('change', (e) => handleVideoFile(e));
+  dom.recBtn.addEventListener('click', () => { haptic(18); toggleRecord(); });
+  dom.floatingRecBtn.addEventListener('click', () => { haptic(18); toggleRecord(); });
+  dom.torchBtn.addEventListener('click', () => { haptic(10); toggleTorch(); });
+  dom.floatingTorchBtn.addEventListener('click', () => { haptic(10); toggleTorch(); });
 
-let touchStartX = null;
-let touchStartY = null;
-dom.canvasFrame.addEventListener('touchstart', (e) => {
-  if (e.touches.length !== 1 || e.target.closest('#floatingControls, #playPauseBtn, #zoomWrap, .visor-quick-actions')) {
-    touchStartX = touchStartY = null;
-    return;
-  }
-  touchStartX = e.touches[0].clientX;
-  touchStartY = e.touches[0].clientY;
-}, { passive: true });
+  dom.snapBtn.addEventListener('click', () => {
+    triggerSnapFlash();
+    haptic(24);
+    takeSnapshot();
+  });
 
-dom.canvasFrame.addEventListener('touchend', (e) => {
-  if (touchStartX === null || touchStartY === null) return;
-  const dx = e.changedTouches[0].clientX - touchStartX;
-  const dy = e.changedTouches[0].clientY - touchStartY;
-  touchStartX = touchStartY = null;
-  if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.3) setPaletteByStep(dx < 0 ? 1 : -1);
-}, { passive: true });
+  dom.invBtn.addEventListener('click', () => {
+    haptic(10);
+    state.invertLuma = !state.invertLuma;
+    state.trackedBlobs = [];
+    dom.invBtn.classList.toggle('is-active', state.invertLuma);
+    dom.invBtn.setAttribute('aria-pressed', String(state.invertLuma));
+  });
 
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+  dom.paletteBtn.addEventListener('click', () => {
+    haptic(8);
+    state.paletteIndex = (state.paletteIndex + 1) % PALETTES.length;
+    updatePaletteUI(true);
+  });
+
+  dom.collapseBtn.addEventListener('click', () => {
+    haptic(8);
+    const collapsed = dom.controlPanel.classList.toggle('is-collapsed');
+    dom.collapseBtn.textContent = collapsed ? 'SHOW' : 'HIDE';
+    dom.collapseBtn.setAttribute('aria-expanded', String(!collapsed));
+    dom.floatingControls.hidden = !collapsed || !state.isCameraRunning;
+    dom.zoomWrap.classList.toggle('is-lifted', collapsed);
+  });
+
+  let touchStartX = 0;
+  dom.canvasFrame.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 1) touchStartX = e.touches[0].clientX;
+  }, { passive: true });
+
+  dom.canvasFrame.addEventListener('touchend', (e) => {
+    if (e.changedTouches.length !== 1) return;
+    const dx = e.changedTouches[0].clientX - touchStartX;
+    if (Math.abs(dx) > 48) {
+      haptic(8);
+      state.paletteIndex = (state.paletteIndex + (dx < 0 ? 1 : -1) + PALETTES.length) % PALETTES.length;
+      updatePaletteUI(true);
+    }
+  }, { passive: true });
+
+  initZoomDial();
 }
 
-if (navigator.permissions?.query) {
-  navigator.permissions.query({ name: 'camera' }).then(res => {
-    if (res.state === 'granted' && !state.currentStream && !state.isFileSource) startCamera(loop);
-  }).catch(() => {});
-}
+updatePaletteUI(false);
+setMode('blob');
+initPresets(loadPreset);
+initTour();
+bindEvents();
+state.lastFpsTime = performance.now();
+renderLoop(state.lastFpsTime);
