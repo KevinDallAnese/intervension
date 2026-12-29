@@ -205,7 +205,7 @@ button, label, input {
 
 .visor-quick-actions {
   position: absolute;
-  top: 16px;
+  bottom: 12px;
   right: 12px;
   display: flex;
   flex-direction: column;
@@ -599,7 +599,6 @@ input[type="range"]::-moz-range-thumb {
   border-radius: 50%;
 }
 
-/* Sub-toggles minimalistas sin borde de caja */
 .sub-toggles {
   display: flex;
   justify-content: center;
@@ -648,7 +647,6 @@ input[type="range"]::-moz-range-thumb {
   pointer-events: none;
 }
 
-/* Toggles globales planos */
 .toggles {
   display: grid;
   grid-template-columns: repeat(3, 1fr) 1.2fr;
@@ -683,7 +681,6 @@ input[type="range"]::-moz-range-thumb {
   cursor: pointer;
 }
 
-/* Presets limpios con subrayado */
 .preset-strip {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
