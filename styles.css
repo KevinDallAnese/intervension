@@ -143,7 +143,8 @@ button, label, input {
 
 .help-btn,
 .collapse-btn {
-  height: var(--s3);
+  position: relative;
+  height: 26px;
   font-size: 9px;
   letter-spacing: 0.12em;
   color: var(--muted);
@@ -154,13 +155,19 @@ button, label, input {
 }
 
 .help-btn {
-  width: var(--s3);
+  width: 26px;
   font-size: 11px;
   letter-spacing: 0;
 }
 
 .collapse-btn {
-  padding: 0 10px;
+  padding: 0 11px;
+}
+
+.tap-target::before {
+  content: '';
+  position: absolute;
+  inset: -8px -6px;
 }
 
 .stage {
@@ -197,6 +204,21 @@ button, label, input {
   height: 100%;
   display: block;
   object-fit: cover;
+}
+
+.snap-flash {
+  position: absolute;
+  inset: 0;
+  background: #ffffff;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 6;
+  transition: opacity 0.18s ease-out;
+}
+
+.snap-flash.is-active {
+  opacity: 0.72;
+  transition: none;
 }
 
 .hud-corners .corner {
@@ -327,28 +349,63 @@ button, label, input {
   bottom: 84px;
 }
 
-.zoom-wheel {
+.zoom-dial {
+  position: relative;
+  width: 210px;
+  height: 54px;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: var(--s1);
-  padding: 4px var(--s2);
+  justify-content: flex-end;
+  pointer-events: none;
+}
+
+.zoom-dial-val {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+  margin-bottom: 4px;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+}
+
+.zoom-dial-window {
+  position: relative;
+  width: 100%;
+  height: 28px;
+  overflow: hidden;
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.78);
+  background: rgba(0, 0, 0, 0.68);
   border: 1px solid rgba(255, 255, 255, 0.14);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 20%, #000 80%, transparent);
+  mask-image: linear-gradient(to right, transparent, #000 20%, #000 80%, transparent);
 }
 
-.zoom-wheel-val {
-  font-size: 10px;
-  color: var(--accent);
-  min-width: var(--s4);
-  text-align: center;
+.zoom-dial-track {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 480px;
+  height: 12px;
+  transform: translate(0, -50%);
+  background: repeating-linear-gradient(
+    to right,
+    rgba(232, 230, 225, 0.85) 0 1px,
+    transparent 1px 12px
+  );
+  will-change: transform;
 }
 
-.zoom-wheel input[type="range"] {
-  width: 120px;
-  height: var(--s3);
+.zoom-dial-needle {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: var(--accent);
+  border-radius: 2px;
 }
 
 .zoom-pills {
@@ -361,6 +418,7 @@ button, label, input {
   border: 1px solid rgba(255, 255, 255, 0.12);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+  touch-action: none;
 }
 
 .zoom-btn {
@@ -722,13 +780,14 @@ input[type="range"]::-moz-range-thumb {
 
 .actions {
   display: grid;
-  grid-template-columns: 0.85fr 0.72fr 1.4fr 0.95fr 0.85fr;
+  grid-template-columns: 0.65fr 0.72fr 1.65fr 0.9fr 0.88fr;
   gap: var(--s1);
   padding-top: 2px;
 }
 
 .btn-primary,
 .btn-secondary,
+.btn-ghost,
 .btn-record,
 .file-label {
   display: flex;
@@ -743,6 +802,14 @@ input[type="range"]::-moz-range-thumb {
   transition: background 0.15s ease, color 0.15s ease, opacity 0.15s ease, border-color 0.15s ease;
 }
 
+.btn-ghost {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+}
+
 .btn-primary {
   background: var(--surface-2);
   color: var(--accent);
@@ -755,8 +822,7 @@ input[type="range"]::-moz-range-thumb {
   border-color: var(--accent);
 }
 
-.btn-secondary,
-.file-label {
+.btn-secondary {
   background: var(--surface-2);
   color: var(--text);
   border: 1px solid var(--border);
@@ -774,9 +840,9 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .btn-record {
-  background: rgba(201, 59, 59, 0.16);
-  color: #ff9c9c;
-  border: 1px solid rgba(201, 59, 59, 0.75);
+  background: rgba(201, 59, 59, 0.2);
+  color: #ffadad;
+  border: 1px solid rgba(201, 59, 59, 0.85);
 }
 
 .btn-record.is-recording {
@@ -1049,7 +1115,7 @@ input[type="range"]::-moz-range-thumb {
 .sep[hidden],
 .standby-hint[hidden],
 .zoom-wrap[hidden],
-.zoom-wheel[hidden],
+.zoom-dial[hidden],
 .zoom-btn[hidden],
 .floating-controls[hidden],
 .sub-toggles[hidden],
