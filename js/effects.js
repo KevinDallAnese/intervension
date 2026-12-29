@@ -159,8 +159,11 @@ function findBlobs(luma, threshold, minArea, isMicro) {
 
 function updateTracking(detections, echoSourceCanvas, isMicro) {
   const limit = isMicro ? MAX_MICRO_BLOBS : MAX_BLOBS;
-  const maxDist = isMicro ? 0.14 : 0.18;
+  const maxDist = isMicro ? 0.12 : 0.18;
+  const maxLost = isMicro ? 1 : 2;
+  const maxTrailLen = isMicro ? 2 : MAX_TRAIL;
   const matched = new Set();
+
   for (const tb of state.trackedBlobs) {
     let bestIdx = -1, bestDist = maxDist;
     for (let i = 0; i < detections.length; i++) {
@@ -172,16 +175,18 @@ function updateTracking(detections, echoSourceCanvas, isMicro) {
       const det = detections[bestIdx];
       Object.assign(tb, det, { lost: 0 });
       tb.trail.push({ x: det.cx, y: det.cy });
-      if (tb.trail.length > (isMicro ? 3 : MAX_TRAIL)) tb.trail.shift();
+      if (tb.trail.length > maxTrailLen) tb.trail.shift();
       if (echoSourceCanvas && !tb.snap) {
-        tb.snap = captureBlobEcho(det, echoSourceCanvas, isMicro ? 96 : ECHO_MAX_DIM);
+        tb.snap = captureBlobEcho(det, echoSourceCanvas, isMicro ? 84 : ECHO_MAX_DIM);
       }
       matched.add(bestIdx);
     } else {
       tb.lost++;
     }
   }
-  state.trackedBlobs = state.trackedBlobs.filter(tb => tb.lost <= (isMicro ? 4 : 4));
+
+  state.trackedBlobs = state.trackedBlobs.filter(tb => tb.lost <= maxLost);
+
   for (let i = 0; i < detections.length; i++) {
     if (!matched.has(i) && state.trackedBlobs.length < limit) {
       const det = detections[i];
@@ -190,7 +195,7 @@ function updateTracking(detections, echoSourceCanvas, isMicro) {
         ...det,
         trail: [{ x: det.cx, y: det.cy }],
         lost: 0,
-        snap: echoSourceCanvas ? captureBlobEcho(det, echoSourceCanvas, isMicro ? 96 : ECHO_MAX_DIM) : null
+        snap: echoSourceCanvas ? captureBlobEcho(det, echoSourceCanvas, isMicro ? 84 : ECHO_MAX_DIM) : null
       });
     }
   }
@@ -264,13 +269,12 @@ export function renderBlob(baseThresh, baseParam, blendAlpha, b, pal, effectiveI
   ctx.globalAlpha = blendAlpha;
 
   if (isMicro) {
-    // 1. Hilos de conexión ultra finos entre micro-blobs cercanos
     if (state.trackedBlobs.length > 1) {
       ctx.strokeStyle = pal.line;
       ctx.lineWidth = 0.75;
-      ctx.globalAlpha = 0.32 * blendAlpha;
+      ctx.globalAlpha = 0.3 * blendAlpha;
       ctx.beginPath();
-      const maxMicroDist = 0.22;
+      const maxMicroDist = 0.2;
       for (let i = 0; i < state.trackedBlobs.length; i++) {
         for (let j = i + 1; j < state.trackedBlobs.length; j++) {
           const a = state.trackedBlobs[i];
@@ -284,7 +288,6 @@ export function renderBlob(baseThresh, baseParam, blendAlpha, b, pal, effectiveI
       ctx.stroke();
     }
 
-    // 2. Micro-cajas con estela de recorte fantasma (como el reel)
     ctx.strokeStyle = pal.fg;
     ctx.fillStyle = pal.fg;
     ctx.lineWidth = 1;
@@ -292,17 +295,17 @@ export function renderBlob(baseThresh, baseParam, blendAlpha, b, pal, effectiveI
 
     for (let i = 0; i < state.trackedBlobs.length; i++) {
       const bl = state.trackedBlobs[i];
+      const lifeFade = bl.lost > 0 ? 0.35 : 1;
       const bw = Math.max(MICRO_MIN_BOX_PX, bl.w * OUT_W);
       const bh = Math.max(MICRO_MIN_BOX_PX, bl.h * state.OUT_H);
       const bx = bl.cx * OUT_W - bw * 0.5;
       const by = bl.cy * state.OUT_H - bh * 0.5;
 
-      // Estela de recortes fantasma (echo trail)
       if (bl.snap && bl.trail.length > 0) {
         const steps = bl.trail.length;
         for (let t = 0; t < steps; t++) {
           const pt = bl.trail[t];
-          const fade = ((t + 1) / steps) * 0.58 * blendAlpha;
+          const fade = ((t + 1) / steps) * 0.42 * lifeFade * blendAlpha;
           ctx.globalAlpha = fade;
           const tx = pt.x * OUT_W - bw * 0.5;
           const ty = pt.y * state.OUT_H - bh * 0.5;
@@ -310,20 +313,15 @@ export function renderBlob(baseThresh, baseParam, blendAlpha, b, pal, effectiveI
         }
       }
 
-      // Sutil velo interior
-      ctx.globalAlpha = 0.08 * blendAlpha;
+      ctx.globalAlpha = 0.08 * lifeFade * blendAlpha;
       ctx.fillRect(bx, by, bw, bh);
 
-      // Borde fino de 1px
-      ctx.globalAlpha = 0.85 * blendAlpha;
+      ctx.globalAlpha = 0.85 * lifeFade * blendAlpha;
       ctx.strokeRect(bx, by, bw, bh);
-
-      // Punto central diminuto
       ctx.fillRect(bl.cx * OUT_W - 1, bl.cy * state.OUT_H - 1, 2, 2);
 
-      // Etiqueta mínima sin fondo
       if (i < MAX_MICRO_LABELS) {
-        ctx.globalAlpha = 0.72 * blendAlpha;
+        ctx.globalAlpha = 0.72 * lifeFade * blendAlpha;
         ctx.fillText(String(bl.id).padStart(2, '0'), bx + 2, Math.max(10, by - 3));
       }
     }
@@ -356,10 +354,12 @@ export function renderBlob(baseThresh, baseParam, blendAlpha, b, pal, effectiveI
     const showCoords = state.trackedBlobs.length <= 4;
     const jitter = dom.audioToggle.checked ? b.high * 8 : 0;
     for (const bl of state.trackedBlobs) {
+      const lifeFade = bl.lost > 0 ? 0.45 : 1;
       const bx = bl.x * OUT_W, by = bl.y * state.OUT_H, bw = bl.w * OUT_W, bh = bl.h * state.OUT_H;
       if (useEcho && bl.snap && bl.w * bl.h <= ECHO_MAX_VIEW_AREA) {
-        ctx.save(); ctx.globalAlpha = 0.88 * blendAlpha; drawImageCover(ctx, bl.snap, bx, by, bw, bh); ctx.restore();
+        ctx.save(); ctx.globalAlpha = 0.85 * lifeFade * blendAlpha; drawImageCover(ctx, bl.snap, bx, by, bw, bh); ctx.restore();
       }
+      ctx.globalAlpha = lifeFade * blendAlpha;
       ctx.strokeStyle = pal.fg;
       ctx.lineWidth = 2.5 + b.low * 4;
       ctx.strokeRect(bx, by, bw, bh);
@@ -376,6 +376,7 @@ export function renderBlob(baseThresh, baseParam, blendAlpha, b, pal, effectiveI
         ctx.fillText(`${bl.cx.toFixed(2)}, ${bl.cy.toFixed(2)}`, bx + jx, by + bh + 22 + jy);
       }
     }
+    ctx.globalAlpha = 1;
   }
   ctx.restore();
   dom.blobCountEl.textContent = `${String(state.trackedBlobs.length).padStart(2, '0')} BLOBS`;
