@@ -360,3 +360,4 @@ syncMicroUI();
 initPresets(applyModeConfig);
 initTour();
 bindEvents();
+startCamera(renderLoop);
