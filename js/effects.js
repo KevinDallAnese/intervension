@@ -81,12 +81,12 @@ function drawImageCover(targetCtx, img, dx, dy, dw, dh) {
   targetCtx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
 }
 
-function captureBlobEcho(det, sourceCanvas) {
+function captureBlobEcho(det, sourceCanvas, maxDim = ECHO_MAX_DIM) {
   const sx = Math.max(0, Math.floor(det.x * OUT_W));
   const sy = Math.max(0, Math.floor(det.y * state.OUT_H));
   const sw = Math.max(8, Math.min(OUT_W - sx, Math.floor(det.w * OUT_W)));
   const sh = Math.max(8, Math.min(state.OUT_H - sy, Math.floor(det.h * state.OUT_H)));
-  const scale = Math.min(1, ECHO_MAX_DIM / Math.max(sw, sh));
+  const scale = Math.min(1, maxDim / Math.max(sw, sh));
   const snap = document.createElement('canvas');
   snap.width = Math.max(4, Math.round(sw * scale));
   snap.height = Math.max(4, Math.round(sh * scale));
@@ -171,21 +171,26 @@ function updateTracking(detections, echoSourceCanvas, isMicro) {
     if (bestIdx !== -1) {
       const det = detections[bestIdx];
       Object.assign(tb, det, { lost: 0 });
-      if (!isMicro) {
-        tb.trail.push({ x: det.cx, y: det.cy });
-        if (tb.trail.length > MAX_TRAIL) tb.trail.shift();
+      tb.trail.push({ x: det.cx, y: det.cy });
+      if (tb.trail.length > (isMicro ? 3 : MAX_TRAIL)) tb.trail.shift();
+      if (echoSourceCanvas && !tb.snap) {
+        tb.snap = captureBlobEcho(det, echoSourceCanvas, isMicro ? 96 : ECHO_MAX_DIM);
       }
-      if (echoSourceCanvas && !tb.snap) tb.snap = captureBlobEcho(det, echoSourceCanvas);
       matched.add(bestIdx);
-    } else tb.lost++;
+    } else {
+      tb.lost++;
+    }
   }
-  state.trackedBlobs = state.trackedBlobs.filter(tb => tb.lost <= (isMicro ? 3 : 4));
+  state.trackedBlobs = state.trackedBlobs.filter(tb => tb.lost <= (isMicro ? 4 : 4));
   for (let i = 0; i < detections.length; i++) {
     if (!matched.has(i) && state.trackedBlobs.length < limit) {
       const det = detections[i];
       state.trackedBlobs.push({
-        id: state.nextId++, ...det, trail: isMicro ? [] : [{ x: det.cx, y: det.cy }], lost: 0,
-        snap: echoSourceCanvas ? captureBlobEcho(det, echoSourceCanvas) : null
+        id: state.nextId++,
+        ...det,
+        trail: [{ x: det.cx, y: det.cy }],
+        lost: 0,
+        snap: echoSourceCanvas ? captureBlobEcho(det, echoSourceCanvas, isMicro ? 96 : ECHO_MAX_DIM) : null
       });
     }
   }
@@ -239,14 +244,19 @@ export function renderGlitch(baseThresh, baseParam, blendAlpha, b, effectiveInve
 
 export function renderBlob(baseThresh, baseParam, blendAlpha, b, pal, effectiveInvert, isCyan, shouldAnalyze) {
   const isMicro = dom.showMicro.checked;
-  const useEcho = !isMicro && dom.showEcho.checked;
+  const useEcho = isMicro || dom.showEcho.checked;
+
   if (shouldAnalyze) {
     drawCover(procCtx, state.PROC_W, state.PROC_H, false);
     const luma = getLumaArray(procCtx.getImageData(0, 0, state.PROC_W, state.PROC_H), effectiveInvert);
     const blobs = findBlobs(luma, Math.max(15, baseThresh - Math.round(b.low * 60)), baseParam, isMicro);
-    if (useEcho) { drawCover(fxCtx, OUT_W, state.OUT_H, effectiveInvert); if (isCyan) applyCyanotypeGrade(fxCtx); }
+    if (useEcho) {
+      drawCover(fxCtx, OUT_W, state.OUT_H, effectiveInvert);
+      if (isCyan) applyCyanotypeGrade(fxCtx);
+    }
     updateTracking(blobs, useEcho ? fxCanvas : null, isMicro);
   }
+
   drawCover(ctx, OUT_W, state.OUT_H, effectiveInvert);
   if (isCyan) applyCyanotypeGrade(ctx);
 
@@ -254,19 +264,70 @@ export function renderBlob(baseThresh, baseParam, blendAlpha, b, pal, effectiveI
   ctx.globalAlpha = blendAlpha;
 
   if (isMicro) {
+    // 1. Hilos de conexión ultra finos entre micro-blobs cercanos
+    if (state.trackedBlobs.length > 1) {
+      ctx.strokeStyle = pal.line;
+      ctx.lineWidth = 0.75;
+      ctx.globalAlpha = 0.32 * blendAlpha;
+      ctx.beginPath();
+      const maxMicroDist = 0.22;
+      for (let i = 0; i < state.trackedBlobs.length; i++) {
+        for (let j = i + 1; j < state.trackedBlobs.length; j++) {
+          const a = state.trackedBlobs[i];
+          const c = state.trackedBlobs[j];
+          if (Math.hypot(a.cx - c.cx, a.cy - c.cy) <= maxMicroDist) {
+            ctx.moveTo(a.cx * OUT_W, a.cy * state.OUT_H);
+            ctx.lineTo(c.cx * OUT_W, c.cy * state.OUT_H);
+          }
+        }
+      }
+      ctx.stroke();
+    }
+
+    // 2. Micro-cajas con estela de recorte fantasma (como el reel)
     ctx.strokeStyle = pal.fg;
     ctx.fillStyle = pal.fg;
-    ctx.lineWidth = 2;
-    ctx.font = '13px monospace';
+    ctx.lineWidth = 1;
+    ctx.font = '10px monospace';
+
     for (let i = 0; i < state.trackedBlobs.length; i++) {
       const bl = state.trackedBlobs[i];
       const bw = Math.max(MICRO_MIN_BOX_PX, bl.w * OUT_W);
       const bh = Math.max(MICRO_MIN_BOX_PX, bl.h * state.OUT_H);
       const bx = bl.cx * OUT_W - bw * 0.5;
       const by = bl.cy * state.OUT_H - bh * 0.5;
+
+      // Estela de recortes fantasma (echo trail)
+      if (bl.snap && bl.trail.length > 0) {
+        const steps = bl.trail.length;
+        for (let t = 0; t < steps; t++) {
+          const pt = bl.trail[t];
+          const fade = ((t + 1) / steps) * 0.58 * blendAlpha;
+          ctx.globalAlpha = fade;
+          const tx = pt.x * OUT_W - bw * 0.5;
+          const ty = pt.y * state.OUT_H - bh * 0.5;
+          drawImageCover(ctx, bl.snap, tx, ty, bw, bh);
+        }
+      }
+
+      // Sutil velo interior
+      ctx.globalAlpha = 0.08 * blendAlpha;
+      ctx.fillRect(bx, by, bw, bh);
+
+      // Borde fino de 1px
+      ctx.globalAlpha = 0.85 * blendAlpha;
       ctx.strokeRect(bx, by, bw, bh);
-      if (i < MAX_MICRO_LABELS) ctx.fillText(String(bl.id), bx + 1, Math.max(14, by - 4));
+
+      // Punto central diminuto
+      ctx.fillRect(bl.cx * OUT_W - 1, bl.cy * state.OUT_H - 1, 2, 2);
+
+      // Etiqueta mínima sin fondo
+      if (i < MAX_MICRO_LABELS) {
+        ctx.globalAlpha = 0.72 * blendAlpha;
+        ctx.fillText(String(bl.id).padStart(2, '0'), bx + 2, Math.max(10, by - 3));
+      }
     }
+    ctx.globalAlpha = 1;
   } else {
     ctx.strokeStyle = `rgba(${pal.trailRgb}, 0.22)`;
     ctx.lineWidth = 1.5 + b.mid * 2;
