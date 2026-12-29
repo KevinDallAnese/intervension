@@ -1,4 +1,4 @@
-import { OUT_W, PALETTES, MODE_UI } from './config.js';
+import { OUT_W, PALETTES } from './config.js';
 import { dom, state, ctx } from './state.js';
 import {
   drawCover, applyCyanotypeGrade, renderGlitch, renderBlob,
@@ -10,6 +10,13 @@ import {
 } from './media.js';
 import { initPresets, loadPreset } from './presets.js';
 import { initTour } from './tour.js';
+
+const MODE_UI = {
+  blob: { thresh: 'UMBRAL', area: 'TAMAÑO' },
+  glitch: { thresh: 'UMBRAL', area: 'CORTE' },
+  diff: { thresh: 'SENSIB.', area: 'ESTELA' },
+  ascii: { thresh: 'UMBRAL', area: 'ESCALA' }
+};
 
 let wakeLock = null;
 
