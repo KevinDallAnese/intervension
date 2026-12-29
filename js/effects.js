@@ -413,7 +413,7 @@ export function drawHudOverlay(targetCtx, b, pal) {
   }
 
   if (dom.audioToggle.checked) {
-    const baseY = state.OUT_H - 72, baseX = OUT_W - 156;
+    const baseY = 128, baseX = OUT_W - 148;
     targetCtx.font = '14px monospace';
     targetCtx.textAlign = 'center';
     [['L', b.low], ['M', b.mid], ['H', b.high]].forEach(([lbl, val], i) => {
