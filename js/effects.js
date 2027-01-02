@@ -32,6 +32,28 @@ const cyanTexCtx = cyanTexCanvas.getContext('2d');
   cyanTexCtx.putImageData(img, 0, 0);
 })();
 
+// Pool reutilizable de canvases para evitar crear/destruir elementos en cada frame
+const echoPool = [];
+
+function acquireEchoCanvas(w, h) {
+  let c = echoPool.pop();
+  if (!c) {
+    c = document.createElement('canvas');
+  }
+  if (c.width !== w) c.width = w;
+  if (c.height !== h) c.height = h;
+  return c;
+}
+
+function releaseEchoCanvas(tb) {
+  if (tb && tb.snap) {
+    if (echoPool.length < MAX_MICRO_BLOBS + MAX_BLOBS + 8) {
+      echoPool.push(tb.snap);
+    }
+    tb.snap = null;
+  }
+}
+
 export function drawCover(targetCtx, targetW, targetH, forceInvert) {
   const vw = dom.video.videoWidth;
   const vh = dom.video.videoHeight;
@@ -87,10 +109,10 @@ function captureBlobEcho(det, sourceCanvas, maxDim = ECHO_MAX_DIM) {
   const sw = Math.max(8, Math.min(OUT_W - sx, Math.floor(det.w * OUT_W)));
   const sh = Math.max(8, Math.min(state.OUT_H - sy, Math.floor(det.h * state.OUT_H)));
   const scale = Math.min(1, maxDim / Math.max(sw, sh));
-  const snap = document.createElement('canvas');
-  snap.width = Math.max(4, Math.round(sw * scale));
-  snap.height = Math.max(4, Math.round(sh * scale));
-  snap.getContext('2d').drawImage(sourceCanvas, sx, sy, sw, sh, 0, 0, snap.width, snap.height);
+  const w = Math.max(4, Math.round(sw * scale));
+  const h = Math.max(4, Math.round(sh * scale));
+  const snap = acquireEchoCanvas(w, h);
+  snap.getContext('2d').drawImage(sourceCanvas, sx, sy, sw, sh, 0, 0, w, h);
   return snap;
 }
 
@@ -159,17 +181,19 @@ function findBlobs(luma, threshold, minArea, isMicro) {
 
 function updateTracking(detections, echoSourceCanvas, isMicro) {
   const limit = isMicro ? MAX_MICRO_BLOBS : MAX_BLOBS;
-  const maxDist = isMicro ? 0.12 : 0.18;
+  const maxDistSq = isMicro ? 0.12 * 0.12 : 0.18 * 0.18;
   const maxLost = isMicro ? 1 : 2;
   const maxTrailLen = isMicro ? 2 : MAX_TRAIL;
-  const matched = new Set();
+  const matched = new Uint8Array(detections.length);
 
   for (const tb of state.trackedBlobs) {
-    let bestIdx = -1, bestDist = maxDist;
+    let bestIdx = -1, bestDistSq = maxDistSq;
     for (let i = 0; i < detections.length; i++) {
-      if (matched.has(i)) continue;
-      const d = Math.hypot(tb.cx - detections[i].cx, tb.cy - detections[i].cy);
-      if (d < bestDist) { bestDist = d; bestIdx = i; }
+      if (matched[i]) continue;
+      const dx = tb.cx - detections[i].cx;
+      const dy = tb.cy - detections[i].cy;
+      const dSq = dx * dx + dy * dy;
+      if (dSq < bestDistSq) { bestDistSq = dSq; bestIdx = i; }
     }
     if (bestIdx !== -1) {
       const det = detections[bestIdx];
@@ -179,16 +203,25 @@ function updateTracking(detections, echoSourceCanvas, isMicro) {
       if (echoSourceCanvas && !tb.snap) {
         tb.snap = captureBlobEcho(det, echoSourceCanvas, isMicro ? 84 : ECHO_MAX_DIM);
       }
-      matched.add(bestIdx);
+      matched[bestIdx] = 1;
     } else {
       tb.lost++;
     }
   }
 
-  state.trackedBlobs = state.trackedBlobs.filter(tb => tb.lost <= maxLost);
+  const nextTracked = [];
+  for (let i = 0; i < state.trackedBlobs.length; i++) {
+    const tb = state.trackedBlobs[i];
+    if (tb.lost <= maxLost) {
+      nextTracked.push(tb);
+    } else {
+      releaseEchoCanvas(tb);
+    }
+  }
+  state.trackedBlobs = nextTracked;
 
   for (let i = 0; i < detections.length; i++) {
-    if (!matched.has(i) && state.trackedBlobs.length < limit) {
+    if (!matched[i] && state.trackedBlobs.length < limit) {
       const det = detections[i];
       state.trackedBlobs.push({
         id: state.nextId++,
@@ -204,8 +237,7 @@ function updateTracking(detections, echoSourceCanvas, isMicro) {
 export function renderGlitch(baseThresh, baseParam, blendAlpha, b, effectiveInvert, isCyan) {
   drawCover(fxCtx, OUT_W, state.OUT_H, effectiveInvert);
   if (isCyan) applyCyanotypeGrade(fxCtx);
-  drawCover(ctx, OUT_W, state.OUT_H, effectiveInvert);
-  if (isCyan) applyCyanotypeGrade(ctx);
+  ctx.drawImage(fxCanvas, 0, 0, OUT_W, state.OUT_H);
 
   const isPulse = dom.glitchPulse.checked;
   let activeGlitch = !isPulse;
@@ -222,7 +254,6 @@ export function renderGlitch(baseThresh, baseParam, blendAlpha, b, effectiveInve
   if (activeGlitch) {
     ctx.save();
     ctx.globalAlpha = blendAlpha;
-    ctx.drawImage(fxCanvas, 0, 0, OUT_W, state.OUT_H);
     const effThresh = Math.min(245, baseThresh + (dom.audioToggle.checked ? b.low * 100 : 0));
     const shift = Math.round((baseParam / 80) * 28) + 2 + Math.round(b.mid * 48);
     if (Math.random() < (effThresh / 245) * 0.75 + 0.15) {
@@ -251,36 +282,42 @@ export function renderBlob(baseThresh, baseParam, blendAlpha, b, pal, effectiveI
   const isMicro = dom.showMicro.checked;
   const useEcho = isMicro || dom.showEcho.checked;
 
+  // Dibujamos el frame base una sola vez en ctx
+  drawCover(ctx, OUT_W, state.OUT_H, effectiveInvert);
+  if (isCyan) applyCyanotypeGrade(ctx);
+
   if (shouldAnalyze) {
     drawCover(procCtx, state.PROC_W, state.PROC_H, false);
     const luma = getLumaArray(procCtx.getImageData(0, 0, state.PROC_W, state.PROC_H), effectiveInvert);
     const blobs = findBlobs(luma, Math.max(15, baseThresh - Math.round(b.low * 60)), baseParam, isMicro);
     if (useEcho) {
-      drawCover(fxCtx, OUT_W, state.OUT_H, effectiveInvert);
-      if (isCyan) applyCyanotypeGrade(fxCtx);
+      // Copiamos directo desde dom.canvas ya renderizado (evita segundo drawCover del video)
+      fxCtx.drawImage(dom.canvas, 0, 0, OUT_W, state.OUT_H);
     }
     updateTracking(blobs, useEcho ? fxCanvas : null, isMicro);
   }
-
-  drawCover(ctx, OUT_W, state.OUT_H, effectiveInvert);
-  if (isCyan) applyCyanotypeGrade(ctx);
 
   ctx.save();
   ctx.globalAlpha = blendAlpha;
 
   if (isMicro) {
-    if (state.trackedBlobs.length > 1) {
+    const tCount = state.trackedBlobs.length;
+    if (tCount > 1) {
       ctx.strokeStyle = pal.line;
       ctx.lineWidth = 0.75;
       ctx.globalAlpha = 0.3 * blendAlpha;
       ctx.beginPath();
-      const maxMicroDist = 0.2;
-      for (let i = 0; i < state.trackedBlobs.length; i++) {
-        for (let j = i + 1; j < state.trackedBlobs.length; j++) {
-          const a = state.trackedBlobs[i];
+      const maxMicroDistSq = 0.2 * 0.2;
+      for (let i = 0; i < tCount; i++) {
+        const a = state.trackedBlobs[i];
+        const ax = a.cx * OUT_W;
+        const ay = a.cy * state.OUT_H;
+        for (let j = i + 1; j < tCount; j++) {
           const c = state.trackedBlobs[j];
-          if (Math.hypot(a.cx - c.cx, a.cy - c.cy) <= maxMicroDist) {
-            ctx.moveTo(a.cx * OUT_W, a.cy * state.OUT_H);
+          const dx = a.cx - c.cx;
+          const dy = a.cy - c.cy;
+          if (dx * dx + dy * dy <= maxMicroDistSq) {
+            ctx.moveTo(ax, ay);
             ctx.lineTo(c.cx * OUT_W, c.cy * state.OUT_H);
           }
         }
@@ -293,7 +330,7 @@ export function renderBlob(baseThresh, baseParam, blendAlpha, b, pal, effectiveI
     ctx.lineWidth = 1;
     ctx.font = '10px monospace';
 
-    for (let i = 0; i < state.trackedBlobs.length; i++) {
+    for (let i = 0; i < tCount; i++) {
       const bl = state.trackedBlobs[i];
       const lifeFade = bl.lost > 0 ? 0.35 : 1;
       const bw = Math.max(MICRO_MIN_BOX_PX, bl.w * OUT_W);
@@ -305,11 +342,8 @@ export function renderBlob(baseThresh, baseParam, blendAlpha, b, pal, effectiveI
         const steps = bl.trail.length;
         for (let t = 0; t < steps; t++) {
           const pt = bl.trail[t];
-          const fade = ((t + 1) / steps) * 0.42 * lifeFade * blendAlpha;
-          ctx.globalAlpha = fade;
-          const tx = pt.x * OUT_W - bw * 0.5;
-          const ty = pt.y * state.OUT_H - bh * 0.5;
-          drawImageCover(ctx, bl.snap, tx, ty, bw, bh);
+          ctx.globalAlpha = ((t + 1) / steps) * 0.42 * lifeFade * blendAlpha;
+          drawImageCover(ctx, bl.snap, pt.x * OUT_W - bw * 0.5, pt.y * state.OUT_H - bh * 0.5, bw, bh);
         }
       }
 
@@ -337,21 +371,29 @@ export function renderBlob(baseThresh, baseParam, blendAlpha, b, pal, effectiveI
         ctx.stroke();
       }
     }
-    if (dom.showLines.checked && state.trackedBlobs.length > 1) {
+    const tCount = state.trackedBlobs.length;
+    if (dom.showLines.checked && tCount > 1) {
       ctx.strokeStyle = pal.line;
       ctx.lineWidth = 1.5 + b.mid * 3;
       ctx.beginPath();
-      for (let i = 0; i < state.trackedBlobs.length; i++) {
-        for (let j = i + 1; j < state.trackedBlobs.length; j++) {
-          if (Math.hypot(state.trackedBlobs[i].cx - state.trackedBlobs[j].cx, state.trackedBlobs[i].cy - state.trackedBlobs[j].cy) <= MAX_PLEXUS_DIST) {
-            ctx.moveTo(state.trackedBlobs[i].cx * OUT_W, state.trackedBlobs[i].cy * state.OUT_H);
-            ctx.lineTo(state.trackedBlobs[j].cx * OUT_W, state.trackedBlobs[j].cy * state.OUT_H);
+      const maxDistSq = MAX_PLEXUS_DIST * MAX_PLEXUS_DIST;
+      for (let i = 0; i < tCount; i++) {
+        const a = state.trackedBlobs[i];
+        const ax = a.cx * OUT_W;
+        const ay = a.cy * state.OUT_H;
+        for (let j = i + 1; j < tCount; j++) {
+          const c = state.trackedBlobs[j];
+          const dx = a.cx - c.cx;
+          const dy = a.cy - c.cy;
+          if (dx * dx + dy * dy <= maxDistSq) {
+            ctx.moveTo(ax, ay);
+            ctx.lineTo(c.cx * OUT_W, c.cy * state.OUT_H);
           }
         }
       }
       ctx.stroke();
     }
-    const showCoords = state.trackedBlobs.length <= 4;
+    const showCoords = tCount <= 4;
     const jitter = dom.audioToggle.checked ? b.high * 8 : 0;
     for (const bl of state.trackedBlobs) {
       const lifeFade = bl.lost > 0 ? 0.45 : 1;
@@ -491,6 +533,13 @@ export function drawHudOverlay(targetCtx, b, pal) {
   targetCtx.restore();
 }
 
+function fillShadowText(targetCtx, text, x, y, color) {
+  targetCtx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+  targetCtx.fillText(text, x + 2, y + 2);
+  targetCtx.fillStyle = color;
+  targetCtx.fillText(text, x, y);
+}
+
 export function drawUiOverlay(targetCtx, baseThresh, baseParam, pal) {
   targetCtx.save();
   const accent = pal.fg;
@@ -506,28 +555,22 @@ export function drawUiOverlay(targetCtx, baseThresh, baseParam, pal) {
   targetCtx.moveTo(OUT_W - pad - cLen, state.OUT_H - pad); targetCtx.lineTo(OUT_W - pad, state.OUT_H - pad); targetCtx.lineTo(OUT_W - pad, state.OUT_H - pad - cLen);
   targetCtx.stroke();
 
-  targetCtx.shadowColor = 'rgba(0, 0, 0, 0.78)';
-  targetCtx.shadowBlur = 8;
-
-  targetCtx.fillStyle = accent;
   targetCtx.font = '600 28px Cinzel, Georgia, serif';
-  targetCtx.fillText('D.D FILTER', pad + 18, pad + 42);
+  fillShadowText(targetCtx, 'D.D FILTER', pad + 18, pad + 42, accent);
 
   targetCtx.font = '18px monospace';
-  targetCtx.fillStyle = 'rgba(255, 255, 255, 0.78)';
   targetCtx.textAlign = 'right';
   const modeLabel = state.mode ? state.mode.toUpperCase() : 'RAW';
   const rightTelemetry = state.mode === 'blob'
     ? `${modeLabel} · ${dom.blobCountEl.textContent}`
     : `${modeLabel} · ${pal.name}`;
-  targetCtx.fillText(rightTelemetry, OUT_W - pad - 18, pad + 38);
+  fillShadowText(targetCtx, rightTelemetry, OUT_W - pad - 18, pad + 38, 'rgba(255, 255, 255, 0.78)');
 
   targetCtx.textAlign = 'left';
   targetCtx.font = '16px monospace';
-  targetCtx.fillStyle = 'rgba(255, 255, 255, 0.65)';
-  targetCtx.fillText(`${state.aspectMode} · ${String(state.currentFps).padStart(2, '0')} FPS`, pad + 18, state.OUT_H - pad - 20);
+  fillShadowText(targetCtx, `${state.aspectMode} · ${String(state.currentFps).padStart(2, '0')} FPS`, pad + 18, state.OUT_H - pad - 20, 'rgba(255, 255, 255, 0.65)');
 
   targetCtx.textAlign = 'right';
-  targetCtx.fillText(`T${baseThresh} · P${baseParam}`, OUT_W - pad - 18, state.OUT_H - pad - 20);
+  fillShadowText(targetCtx, `T${baseThresh} · P${baseParam}`, OUT_W - pad - 18, state.OUT_H - pad - 20, 'rgba(255, 255, 255, 0.65)');
   targetCtx.restore();
 }
